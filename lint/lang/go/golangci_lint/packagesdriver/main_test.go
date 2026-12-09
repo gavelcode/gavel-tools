@@ -264,6 +264,39 @@ func TestFilterBuildTags_DropsForeignGOOS(t *testing.T) {
 	assert.Equal(t, []string{kept}, got, "a _js.go file must be excluded on a non-js host")
 }
 
+func TestLoadPackages_KeepsStandardFilesTheSDKAlreadySelected(t *testing.T) {
+	dir := t.TempDir()
+	newer := filepath.Join(dir, "mgc_newer.go")
+	require.NoError(t, os.WriteFile(newer, []byte("//go:build goexperiment.notknowntothisbuild\n\npackage runtime\n"), 0o644))
+	jf := filepath.Join(dir, "stdlib.json")
+	require.NoError(t, os.WriteFile(jf, []byte(
+		`{"ID":"@io_bazel_rules_go//stdlib:runtime","PkgPath":"runtime","Standard":true,"CompiledGoFiles":["`+newer+`"]}`), 0o644))
+
+	pkgs, err := loadPackages([]string{jf}, "/r")
+
+	require.NoError(t, err)
+	require.Len(t, pkgs, 1)
+	assert.Equal(t, []string{newer}, pkgs[0].CompiledGoFiles,
+		"the target SDK chose this file; the Go that built the driver must not overrule it")
+}
+
+func TestLoadPackages_FiltersBuildTagsOfNonStandardPackages(t *testing.T) {
+	dir := t.TempDir()
+	kept := filepath.Join(dir, "node_net.go")
+	dropped := filepath.Join(dir, "node_js.go")
+	require.NoError(t, os.WriteFile(kept, []byte("package uuid\n"), 0o644))
+	require.NoError(t, os.WriteFile(dropped, []byte("package uuid\n"), 0o644))
+	jf := filepath.Join(dir, "p.json")
+	require.NoError(t, os.WriteFile(jf, []byte(
+		`{"ID":"//uuid","PkgPath":"uuid","CompiledGoFiles":["`+kept+`","`+dropped+`"]}`), 0o644))
+
+	pkgs, err := loadPackages([]string{jf}, "/r")
+
+	require.NoError(t, err)
+	require.Len(t, pkgs, 1)
+	assert.Equal(t, []string{kept}, pkgs[0].CompiledGoFiles)
+}
+
 func TestDropGenerated_RemovesTestmain(t *testing.T) {
 	got := dropGenerated([]string{"/x/a_test.go", "/x/integration_test_/testmain.go"})
 

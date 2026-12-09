@@ -269,7 +269,20 @@ func resolvePaths(flatPackage *FlatPackage, execRoot string) {
 	resolveSlice(flatPackage.OtherFiles, execRoot)
 	flatPackage.ExportFile = resolvePath(flatPackage.ExportFile, execRoot)
 	flatPackage.GoFiles = dropGenerated(flatPackage.GoFiles)
-	flatPackage.CompiledGoFiles = dropGenerated(filterBuildTags(flatPackage.CompiledGoFiles))
+	flatPackage.CompiledGoFiles = dropGenerated(selectedFiles(flatPackage))
+}
+
+// selectedFiles applies the build constraints only to non-standard packages.
+// rules_go lists the standard library with the target SDK's own `go list`, so
+// those files are already the ones that SDK compiles. buildContext belongs to
+// the Go that built this driver: an older one knows neither the newer release
+// tags nor the experiments the SDK turns on by default, and would drop files
+// the SDK needs (Go 1.26's runtime behind goexperiment.greenteagc).
+func selectedFiles(flatPackage *FlatPackage) []string {
+	if flatPackage.Standard {
+		return flatPackage.CompiledGoFiles
+	}
+	return filterBuildTags(flatPackage.CompiledGoFiles)
 }
 
 func dropGenerated(files []string) []string {
