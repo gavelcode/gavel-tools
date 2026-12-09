@@ -22,17 +22,18 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
 )
 
-// buildContext applies the host platform's build constraints, exactly as
-// rules_go's driver does. Bazel hands us every source file in a package; the
-// ones whose GOOS/GOARCH suffix or //go:build line excludes the host must be
-// dropped or the type checker sees duplicate symbols (e.g. uuid's node_js.go
-// alongside node_net.go).
+// buildContext applies the build constraints. Bazel hands us every source file
+// in a package; the ones whose GOOS/GOARCH suffix or //go:build line excludes
+// the host must be dropped or the type checker sees duplicate symbols (e.g.
+// uuid's node_js.go alongside node_net.go). Main replaces this default with
+// sdkBuildContext, so the tags are those of the SDK being linted.
 var buildContext = build.Default
 
 const (
@@ -40,6 +41,7 @@ const (
 	workspacePlaceholder  = "__BAZEL_WORKSPACE__"
 	outputBasePlaceholder = "__BAZEL_OUTPUT_BASE__"
 	manifestEnv           = "GAVEL_PKG_JSON_MANIFEST"
+	goRootEnv             = "GOROOT"
 	stdlibDirEnv          = "GAVEL_STDLIB_PKG_DIR"
 	archiveSuffix         = ".a"
 	filePrefix            = "file="
@@ -51,6 +53,13 @@ const (
 	// carries unused imports, so linting it yields false positives — it must
 	// never be analyzed, only the real test sources.
 	testMainFile = "testmain.go"
+	// sdkTagsTemplate makes `go list` print the SDK's release tags on one line
+	// and its tool tags (default experiments, architecture level) on the next.
+	sdkTagsTemplate = `{{join context.ReleaseTags ","}}` + "\n" + `{{join context.ToolTags ","}}`
+	// sdkProbePackage is only a package `go list` can always resolve; the
+	// template reads the build context, not the package.
+	sdkProbePackage = "unsafe"
+	tagSeparator    = ","
 	// bufio scanner limits for the manifest (one path per line).
 	manifestBufferInitial = 64 * 1024
 	manifestBufferMax     = 1024 * 1024
@@ -85,6 +94,11 @@ func Main(patterns []string) int {
 	if err != nil {
 		return fail(err)
 	}
+	sdkContext, err := sdkBuildContext(os.Getenv(goRootEnv))
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "packagesdriver: falling back to the driver's own build context: %v\n", err)
+	}
+	buildContext = sdkContext
 	resp, err := run(os.Getenv(manifestEnv), os.Getenv(stdlibDirEnv), execRoot, patterns)
 	if err != nil {
 		return fail(err)
@@ -102,6 +116,38 @@ func fail(err error) int {
 	fmt.Fprintf(os.Stderr, "packagesdriver: %v\n", err)
 	_ = json.NewEncoder(os.Stdout).Encode(&driverResponse{NotHandled: true})
 	return 0
+}
+
+// sdkBuildContext returns the host build context carrying the release and tool
+// tags of the SDK under goRoot, asked of that SDK's own go command. The tags
+// compiled into this driver belong to the Go that built it: an older one
+// rejects files guarded by a newer `//go:build go1.N` or by an experiment the
+// SDK enables by default. On any failure it returns the unmodified host
+// context together with the error.
+func sdkBuildContext(goRoot string) (build.Context, error) {
+	if goRoot == "" {
+		return build.Default, fmt.Errorf("%s is not set", goRootEnv)
+	}
+	query := exec.Command(filepath.Join(goRoot, "bin", "go"), "list", "-f", sdkTagsTemplate, sdkProbePackage)
+	// Run outside the linted module: its go.work and -mod flag are irrelevant
+	// to a question about the SDK and can make `go list` refuse to start.
+	query.Dir = goRoot
+	query.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
+	output, err := query.Output()
+	if err != nil {
+		return build.Default, fmt.Errorf("query SDK build context: %w", err)
+	}
+	releaseLine, toolLine, _ := strings.Cut(strings.TrimRight(string(output), "\n"), "\n")
+	if releaseLine == "" {
+		return build.Default, fmt.Errorf("SDK reported no release tags")
+	}
+	sdkContext := build.Default
+	sdkContext.ReleaseTags = strings.Split(releaseLine, tagSeparator)
+	sdkContext.ToolTags = nil
+	if toolLine != "" {
+		sdkContext.ToolTags = strings.Split(toolLine, tagSeparator)
+	}
+	return sdkContext, nil
 }
 
 func run(manifestPath, stdlibDir, execRoot string, patterns []string) (*driverResponse, error) {
@@ -269,7 +315,19 @@ func resolvePaths(flatPackage *FlatPackage, execRoot string) {
 	resolveSlice(flatPackage.OtherFiles, execRoot)
 	flatPackage.ExportFile = resolvePath(flatPackage.ExportFile, execRoot)
 	flatPackage.GoFiles = dropGenerated(flatPackage.GoFiles)
-	flatPackage.CompiledGoFiles = dropGenerated(filterBuildTags(flatPackage.CompiledGoFiles))
+	flatPackage.CompiledGoFiles = dropGenerated(selectedFiles(flatPackage))
+}
+
+// selectedFiles applies the build constraints only to non-standard packages.
+// rules_go lists the standard library with the target SDK's own `go list`, so
+// those files are already the ones that SDK compiles and need no second
+// opinion (which, from a driver that fell back to its own build context, would
+// drop Go 1.26's runtime files behind goexperiment.greenteagc).
+func selectedFiles(flatPackage *FlatPackage) []string {
+	if flatPackage.Standard {
+		return flatPackage.CompiledGoFiles
+	}
+	return filterBuildTags(flatPackage.CompiledGoFiles)
 }
 
 func dropGenerated(files []string) []string {
