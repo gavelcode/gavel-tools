@@ -2,10 +2,12 @@ package packagesdriver
 
 import (
 	"encoding/json"
+	"go/build"
 	"go/token"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -295,6 +297,78 @@ func TestLoadPackages_FiltersBuildTagsOfNonStandardPackages(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, pkgs, 1)
 	assert.Equal(t, []string{kept}, pkgs[0].CompiledGoFiles)
+}
+
+// writeFakeGo installs an executable GOROOT/bin/go that prints output and exits
+// with exitCode, standing in for the SDK the driver asks for its build context.
+func writeFakeGo(t *testing.T, output string, exitCode int) string {
+	t.Helper()
+	goRoot := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(goRoot, "bin"), 0o755))
+	script := "#!/bin/sh\ncat <<'TAGS'\n" + output + "\nTAGS\nexit " + strconv.Itoa(exitCode) + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(goRoot, "bin", "go"), []byte(script), 0o755))
+	return goRoot
+}
+
+func TestSDKBuildContext_TakesReleaseAndToolTagsFromTheSDK(t *testing.T) {
+	goRoot := writeFakeGo(t, "go1.1,go1.999\ngoexperiment.fromthesdk", 0)
+
+	got, err := sdkBuildContext(goRoot)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go1.1", "go1.999"}, got.ReleaseTags)
+	assert.Equal(t, []string{"goexperiment.fromthesdk"}, got.ToolTags)
+	assert.Equal(t, build.Default.GOOS, got.GOOS, "everything but the tags stays as the host context")
+}
+
+func TestSDKBuildContext_NoToolTagsIsValid(t *testing.T) {
+	goRoot := writeFakeGo(t, "go1.1,go1.2\n", 0)
+
+	got, err := sdkBuildContext(goRoot)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"go1.1", "go1.2"}, got.ReleaseTags)
+	assert.Empty(t, got.ToolTags)
+}
+
+func TestSDKBuildContext_FallsBackToHostContextWithoutGOROOT(t *testing.T) {
+	got, err := sdkBuildContext("")
+
+	require.Error(t, err)
+	assert.Equal(t, build.Default.ReleaseTags, got.ReleaseTags)
+}
+
+func TestSDKBuildContext_FallsBackWhenTheSDKCannotAnswer(t *testing.T) {
+	goRoot := writeFakeGo(t, "boom", 1)
+
+	got, err := sdkBuildContext(goRoot)
+
+	require.Error(t, err)
+	assert.Equal(t, build.Default.ReleaseTags, got.ReleaseTags)
+}
+
+func TestSDKBuildContext_FallsBackOnUnexpectedOutput(t *testing.T) {
+	goRoot := writeFakeGo(t, "", 0)
+
+	got, err := sdkBuildContext(goRoot)
+
+	require.Error(t, err)
+	assert.Equal(t, build.Default.ReleaseTags, got.ReleaseTags)
+}
+
+func TestFilterBuildTags_KeepsFilesForAReleaseNewerThanTheDriver(t *testing.T) {
+	dir := t.TempDir()
+	newer := filepath.Join(dir, "iter_newer.go")
+	require.NoError(t, os.WriteFile(newer, []byte("//go:build go1.999\n\npackage a\n"), 0o644))
+	original := buildContext
+	t.Cleanup(func() { buildContext = original })
+	var err error
+	buildContext, err = sdkBuildContext(writeFakeGo(t, "go1.1,go1.999\n", 0))
+	require.NoError(t, err)
+
+	got := filterBuildTags([]string{newer})
+
+	assert.Equal(t, []string{newer}, got, "the SDK being linted supports go1.999, whatever built the driver")
 }
 
 func TestDropGenerated_RemovesTestmain(t *testing.T) {
