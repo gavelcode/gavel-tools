@@ -105,10 +105,7 @@ gate_gazelle() {
 
 gate_selflint() {
   info "self-lint — golangci aspect (dogfood), fail on findings"
-  # export_stdlib emits the compiled stdlib .a archives that the driver wires as
-  # export data; without it golangci-lint cannot type-check and only emits noise.
   if ! bazel build //... \
-    --@rules_go//go/config:export_stdlib=True \
     --aspects=@gavel_tools_go//lint/aspects:defs.bzl%go_golangci_lint_submission_aspect \
     --output_groups=gavel_submissions >/dev/null 2>&1; then
     fail "self-lint: aspect build failed"

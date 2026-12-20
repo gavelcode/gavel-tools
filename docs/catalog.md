@@ -32,7 +32,6 @@ languages:
     - name: golangci-lint
       aspect: go_golangci_lint_submission_aspect
       sarif_suffix: .golangci.sarif
-      build_flags: ["--@rules_go//go/config:export_stdlib=True"]
       binary: golangci_lint_binary
   typescript:
     - name: eslint

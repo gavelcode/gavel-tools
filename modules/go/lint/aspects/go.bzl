@@ -73,7 +73,7 @@ def _go_golangci_lint_aspect_impl(target, ctx):
 
     # The driver maps each stdlib package to its compiled .a for export data.
     # Modern Go SDKs no longer ship a precompiled stdlib, so go_sdk.libs is empty;
-    # export_stdlib produces the archives separately and exposes them through the
+    # rules_go builds the archives separately and exposes them through the
     # GoStdLib provider — either a pkg/ directory (pkg/<goos>_<goarch>/*.a) or, for
     # SDKs that do ship them, the flat .a files go_sdk.libs also carries.
     stdlib = ctx.attr._go_stdlib[GoStdLib]
