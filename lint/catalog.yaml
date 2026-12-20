@@ -23,6 +23,12 @@
 # enforces both, and that each `binary` repo is declared by the tool's own module.
 # `binary` and `build_flags` are optional (only the tools that need them carry them).
 #
+# `common` (top-level, a list with the same tool shape as a language's list) holds
+# tools that apply to any project whatever its languages (e.g. nocomments, which
+# reads source files of any type). A consumer runs each common tool at most once per
+# project, never once per language, so a tool is listed either under `common` or
+# under a language, never both. Common tools take no `variants`.
+#
 # `variants` (optional, per tool) swaps in a different aspect when the consumer
 # builds with a different ruleset than the default entry assumes. Each variant:
 #   when_bazel_dep  a module name present in the consumer's MODULE.bazel; the
@@ -36,6 +42,10 @@
 # rules_rust, a variant uses whatever the consumer already builds with.
 version: 1
 aspects_bzl: //lint/aspects:defs.bzl
+common:
+  - name: nocomments
+    aspect: nocomments_submission_aspect
+    sarif_suffix: .nocomments.sarif
 languages:
   go:
     - name: golangci-lint

@@ -1,0 +1,45 @@
+# gazelle:exclude testdata
+load("@rules_go//go:def.bzl", "go_test")
+load(":report.bzl", "nocomments_report")
+
+filegroup(
+    name = "go_commented",
+    srcs = [
+        "testdata/clean.go",
+        "testdata/commented.go",
+    ],
+)
+
+filegroup(
+    name = "go_directive_only",
+    srcs = ["testdata/directive.go"],
+)
+
+filegroup(
+    name = "python_commented",
+    srcs = [
+        "testdata/clean.py",
+        "testdata/commented.py",
+    ],
+)
+
+nocomments_report(
+    name = "report",
+    deps = [
+        ":go_commented",
+        ":go_directive_only",
+        ":python_commented",
+    ],
+)
+
+go_test(
+    name = "nocomments_test",
+    srcs = ["nocomments_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "//lint/sarif",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

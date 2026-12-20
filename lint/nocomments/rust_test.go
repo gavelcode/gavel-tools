@@ -1,0 +1,43 @@
+package nocomments_test
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/gavelcode/gavel-tools/lint/nocomments"
+)
+
+func TestRust(t *testing.T) {
+	tests := []struct {
+		name   string
+		source string
+		want   []int
+	}{
+		{"line comment", "let a = 1;\n// note\nlet b = 2;", []int{2}},
+		{"doc comments", "//! crate\n/// item\nfn f() {}", []int{1, 2}},
+		{"nested block comments", "/* a /* b */ still */ let x = 1;\n/* y */", []int{1, 2}},
+		{"slashes in string", `let url = "https://example.com";`, []int{}},
+		{"escaped quote", `let s = "a \" // not a comment";`, []int{}},
+		{"raw string", "let s = r#\"a \" // b\"#;", []int{}},
+		{"raw byte string", "let s = br##\"x \"# // y\"##;", []int{}},
+		{"multiline string", "let s = \"a\n// inside\nb\";\n// real", []int{4}},
+		{"char quote", "let q = '\"'; // c", []int{1}},
+		{"escaped char quote", "let q = '\\'';", []int{}},
+		{"slash chars", "let c = '/'; let d = '/';", []int{}},
+		{"lifetimes", "fn f<'a>(x: &'a str) {} // c", []int{1}},
+		{"identifier ending in r", "let bar = 1; // c\nlet s = \"x\";", []int{1}},
+		{"attributes", "#[derive(Debug)]\n#![allow(dead_code)]\nstruct A;", []int{}},
+		{"division", "let a = b / c / d;", []int{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, lines(nocomments.SyntaxRust, tc.source))
+		})
+	}
+}
+
+func TestRustTrailingCommentColumn(t *testing.T) {
+	findings := nocomments.Find(nocomments.SyntaxRust, "let a = 1; // note")
+	assert.Equal(t, []nocomments.Finding{{Line: 1, Column: 12}}, findings)
+}

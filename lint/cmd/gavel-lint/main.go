@@ -29,6 +29,7 @@ import (
 	clippy "github.com/gavelcode/gavel-tools/lint/lang/rust/clippy/converter"
 	tsarchtest "github.com/gavelcode/gavel-tools/lint/lang/typescript/archtest/wrapper"
 	eslint "github.com/gavelcode/gavel-tools/lint/lang/typescript/eslint/wrapper"
+	nocomments "github.com/gavelcode/gavel-tools/lint/nocomments/wrapper"
 )
 
 const exitUsageError = 2
@@ -49,6 +50,7 @@ var tools = map[string]func([]string) int{
 	"go-archtest":         goarchtest.Main,
 	"golangci":            golangci.Main,
 	"java-archtest":       javaarchtest.Main,
+	"nocomments":          nocomments.Main,
 	"packagesdriver":      packagesdriver.Main,
 	"pmd":                 pmd.Main,
 	"pycompile":           pycompile.Main,
