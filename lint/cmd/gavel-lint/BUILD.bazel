@@ -23,6 +23,7 @@ go_library(
         "//lint/lang/rust/clippy/converter",
         "//lint/lang/typescript/archtest/wrapper",
         "//lint/lang/typescript/eslint/wrapper",
+        "//lint/nocomments/wrapper",
     ],
 )
 

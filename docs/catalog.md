@@ -41,6 +41,10 @@ languages:
   # java, python, rust …
 ```
 
+Tools that apply to any project regardless of its languages (today: `nocomments`)
+sit in a top-level `common` list of the same shape, which a consumer runs at most once
+per project; the yaml header is the source of truth for how it differs.
+
 A tool may also carry `variants`: an alternative aspect for consumers that build
 with a different ruleset (today: Clippy for rules_rs, shipped by the separate
 `gavel_tools_rust_rs` module so gavel-tools never imposes a ruleset). Every tool

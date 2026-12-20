@@ -20,8 +20,8 @@ gavel-tools/
 ├── MODULE.bazel  BUILD.bazel  go.mod  go.sum  README.md  LICENSE   # core module `gavel_tools`
 ├── lint/                             # CORE: no language ruleset
 │   ├── catalog.yaml                  #   language→tools menu, each tool naming its `module` (see catalog.md)
-│   ├── aspects/                      #   common.bzl helpers, the ruleset-agnostic Clippy factory, Rust archtest
-│   ├── archtest/ sarif/              #   Go libraries compiled into gavel-lint
+│   ├── aspects/                      #   common.bzl helpers, the ruleset-agnostic Clippy factory, Rust archtest, nocomments
+│   ├── archtest/ sarif/ nocomments/  #   Go libraries compiled into gavel-lint (nocomments: language-agnostic comment finder)
 │   ├── cmd/gavel-lint/               #   the single multi-call helper binary (`gavel-lint <tool>`)
 │   ├── toolchain/                    #   gavel-lint toolchain: prebuilt per platform (release) / source (dev)
 │   └── lang/<lang>/<tool>/           #   Go wrapper packages (compiled into gavel-lint)
@@ -48,7 +48,8 @@ match the [catalog](../lint/catalog.yaml), and that every module shares one vers
 
 - `@<module>//lint/aspects:defs.bzl%<lang>_<tool>_submission_aspect`, `<module>` as the
   catalog names it (`gavel_tools` for the Rust archtest, which parses sources and loads
-  no ruleset, so it serves rules_rust and rules_rs consumers alike)
+  no ruleset, so it serves rules_rust and rules_rs consumers alike; likewise
+  `nocomments_submission_aspect`, which reads source files of any language)
 - `@gavel_tools//lint:catalog.yaml`
 - `@gavel_tools_web//macros:web.bzl%web_project`
 

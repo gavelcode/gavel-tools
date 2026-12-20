@@ -16,6 +16,7 @@ import (
 type catalogFile struct {
 	Version    int                    `yaml:"version"`
 	AspectsBzl string                 `yaml:"aspects_bzl"`
+	Common     []toolEntry            `yaml:"common"`
 	Languages  map[string][]toolEntry `yaml:"languages"`
 }
 
@@ -112,6 +113,9 @@ func exportedAspectsIn(t *testing.T, path string) []string {
 // by the module that publishes it.
 func referencedAspects(catalog catalogFile) map[string][]string {
 	byModule := map[string][]string{}
+	for _, tool := range catalog.Common {
+		byModule[moduleOf(tool.Module)] = append(byModule[moduleOf(tool.Module)], tool.Aspect)
+	}
 	for _, tools := range catalog.Languages {
 		for _, tool := range tools {
 			byModule[moduleOf(tool.Module)] = append(byModule[moduleOf(tool.Module)], tool.Aspect)
@@ -365,6 +369,42 @@ func TestCatalog_EntriesAreWellFormed(t *testing.T) {
 			seen[key] = true
 		}
 	}
+}
+
+func TestCatalog_CommonToolsAreWellFormedAndNeverAlsoUnderALanguage(t *testing.T) {
+	catalog := loadCatalog(t)
+	require.NotEmpty(t, catalog.Common, "the catalog must publish its language-agnostic tools under common")
+
+	perLanguage := map[string]string{}
+	for language, tools := range catalog.Languages {
+		for _, tool := range tools {
+			perLanguage[tool.Name] = language
+		}
+	}
+	seen := map[string]bool{}
+	for _, tool := range catalog.Common {
+		assert.NotEmpty(t, tool.Name, "a common tool has no name")
+		assert.NotEmpty(t, tool.Aspect, "common/%s has no aspect", tool.Name)
+		assert.True(t, strings.HasPrefix(tool.SARIFSuffix, "."), "common/%s sarif_suffix must start with a dot", tool.Name)
+		assert.Empty(t, tool.Variants, "common/%s: variants are not supported for common tools", tool.Name)
+		assert.False(t, seen[tool.Name], "duplicate common tool %q", tool.Name)
+		seen[tool.Name] = true
+		language, duplicated := perLanguage[tool.Name]
+		assert.False(t, duplicated, "tool %q is in common and also under %q: a consumer would run it twice", tool.Name, language)
+	}
+}
+
+func TestCatalog_NocommentsIsACommonCoreTool(t *testing.T) {
+	var found toolEntry
+	for _, tool := range loadCatalog(t).Common {
+		if tool.Name == "nocomments" {
+			found = tool
+		}
+	}
+	require.Equal(t, "nocomments", found.Name)
+	assert.Equal(t, "", found.Module)
+	assert.Equal(t, "nocomments_submission_aspect", found.Aspect)
+	assert.Equal(t, ".nocomments.sarif", found.SARIFSuffix)
 }
 
 func TestCatalog_VariantsAreWellFormed(t *testing.T) {
