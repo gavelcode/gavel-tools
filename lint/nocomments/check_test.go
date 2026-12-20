@@ -80,3 +80,7 @@ func TestPathSegmentGenIsNotAnExemption(t *testing.T) {
 func TestInvalidUTF8SourceIsDecodedLossily(t *testing.T) {
 	assert.Len(t, nocomments.Check("a.go", "package a\n// \xff\xfe\n"), 1)
 }
+
+func TestGoFileWithoutAPackageClauseIsNotGenerated(t *testing.T) {
+	assert.Len(t, nocomments.Check("a.go", "// note\n"), 1)
+}

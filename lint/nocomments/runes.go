@@ -3,9 +3,6 @@ package nocomments
 import "unicode"
 
 func hasAt(source []rune, cursor int, pattern string) bool {
-	if cursor < 0 {
-		return false
-	}
 	for offset, want := range []rune(pattern) {
 		if cursor+offset >= len(source) || source[cursor+offset] != want {
 			return false

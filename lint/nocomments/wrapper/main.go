@@ -58,10 +58,7 @@ func run(outputPath string, files []string) error {
 	if len(failures) > 0 {
 		invocation = sarif.Failed(failures...)
 	}
-	report, err := nocomments.RenderSARIF(violations, invocation)
-	if err != nil {
-		return err
-	}
+	report := nocomments.RenderSARIF(violations, invocation)
 	if err := os.MkdirAll(filepath.Dir(outputPath), dirPermission); err != nil {
 		return fmt.Errorf("create output directory: %w", err)
 	}

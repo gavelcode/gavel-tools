@@ -115,9 +115,6 @@ func adjacent(source []rune, first, second goComment) bool {
 }
 
 func isIndentOnly(source []rune, origin, to int) bool {
-	if to < origin {
-		return false
-	}
 	for cursor := origin; cursor < to; cursor++ {
 		if source[cursor] != ' ' && source[cursor] != '\t' {
 			return false

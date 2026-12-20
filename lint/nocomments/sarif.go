@@ -2,7 +2,6 @@ package nocomments
 
 import (
 	"encoding/json"
-	"fmt"
 
 	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
@@ -57,7 +56,7 @@ type sarifLocation struct {
 	} `json:"physicalLocation"`
 }
 
-func RenderSARIF(violations []Violation, invocation sarif.Invocation) ([]byte, error) {
+func RenderSARIF(violations []Violation, invocation sarif.Invocation) []byte {
 	report := sarifRun{
 		Tool:        sarifTool{Driver: sarifDriver{Name: toolName, Rules: []sarifRule{}}},
 		Results:     []sarifResult{},
@@ -71,11 +70,8 @@ func RenderSARIF(violations []Violation, invocation sarif.Invocation) ([]byte, e
 		}
 		report.Results = append(report.Results, toResult(violation))
 	}
-	data, err := json.MarshalIndent(sarifLog{Schema: sarifSchema, Version: "2.1.0", Runs: []sarifRun{report}}, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("marshal SARIF: %w", err)
-	}
-	return append(data, '\n'), nil
+	data, _ := json.MarshalIndent(sarifLog{Schema: sarifSchema, Version: "2.1.0", Runs: []sarifRun{report}}, "", "  ")
+	return append(data, '\n')
 }
 
 func toResult(violation Violation) sarifResult {

@@ -37,6 +37,7 @@ go_test(
         "classify_test.go",
         "css_test.go",
         "dockerfile_test.go",
+        "edges_test.go",
         "golang_test.go",
         "helpers_test.go",
         "html_test.go",

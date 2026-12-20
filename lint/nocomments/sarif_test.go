@@ -45,8 +45,7 @@ type sarifDocument struct {
 
 func render(t *testing.T, violations []nocomments.Violation, invocation sarif.Invocation) ([]byte, sarifDocument) {
 	t.Helper()
-	data, err := nocomments.RenderSARIF(violations, invocation)
-	require.NoError(t, err)
+	data := nocomments.RenderSARIF(violations, invocation)
 	var document sarifDocument
 	require.NoError(t, json.Unmarshal(data, &document))
 	return data, document

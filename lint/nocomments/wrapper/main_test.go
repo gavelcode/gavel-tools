@@ -74,3 +74,35 @@ func TestMainRequiresOut(t *testing.T) {
 func TestMainRequiresFiles(t *testing.T) {
 	assert.Equal(t, 2, wrapper.Main([]string{"--out", filepath.Join(t.TempDir(), "o.sarif")}))
 }
+
+func TestMainRejectsAnUnknownFlag(t *testing.T) {
+	assert.Equal(t, 2, wrapper.Main([]string{"--bogus", "a.go"}))
+}
+
+func TestMainFailsWhenTheOutputDirectoryCannotBeCreated(t *testing.T) {
+	dir := t.TempDir()
+	source := write(t, dir, "a.go", "package a\n")
+	blocker := write(t, dir, "blocker", "x")
+
+	assert.Equal(t, 1, wrapper.Main([]string{"--out", filepath.Join(blocker, "out.sarif"), source}))
+}
+
+func TestMainFailsWhenTheOutputPathIsADirectory(t *testing.T) {
+	dir := t.TempDir()
+	source := write(t, dir, "a.go", "package a\n")
+
+	assert.Equal(t, 1, wrapper.Main([]string{"--out", dir, source}))
+}
+
+func TestMainReportsUnclassifiedFilesAndKeepsGoingPastUnreadableOnes(t *testing.T) {
+	dir := t.TempDir()
+	unknown := write(t, dir, "notes.txt", "hello\n")
+	missing := filepath.Join(dir, "missing.go")
+	out := filepath.Join(dir, "out.sarif")
+
+	assert.Equal(t, 0, wrapper.Main([]string{"--out", out, missing, unknown}))
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "nocomments/unclassified")
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
+}
