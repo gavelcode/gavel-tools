@@ -21,7 +21,7 @@ gavel-tools/
 ├── lint/                             # CORE: no language ruleset
 │   ├── catalog.yaml                  #   language→tools menu, each tool naming its `module` (see catalog.md)
 │   ├── aspects/                      #   common.bzl helpers, the ruleset-agnostic Clippy factory, Rust archtest, nocomments
-│   ├── archtest/ sarif/ nocomments/  #   Go libraries compiled into gavel-lint (nocomments: language-agnostic comment finder)
+│   ├── archtest/ sarif/ nocomments/ dddcheck/  #   Go libraries compiled into gavel-lint (nocomments: language-agnostic comment finder; dddcheck: language-neutral DDD rule engine, extractors under lint/lang/<lang>/dddcheck/)
 │   ├── cmd/gavel-lint/               #   the single multi-call helper binary (`gavel-lint <tool>`)
 │   ├── toolchain/                    #   gavel-lint toolchain: prebuilt per platform (release) / source (dev)
 │   └── lang/<lang>/<tool>/           #   Go wrapper packages (compiled into gavel-lint)

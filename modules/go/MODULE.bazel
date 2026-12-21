@@ -1,4 +1,4 @@
-"""Go lint aspects (golangci-lint, archtest) for consumers that lint Go.
+"""Go lint aspects (golangci-lint, archtest, dddcheck) for consumers that lint Go.
 
 Imposes nothing beyond rules_go (minimum version; the consumer's own wins) and
 this module's golangci-lint binary: no Go SDK is registered here.

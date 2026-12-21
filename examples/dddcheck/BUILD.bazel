@@ -1,0 +1,49 @@
+# gazelle:exclude testdata
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+load(":report.bzl", "dddcheck_report")
+
+go_library(
+    name = "model_violations",
+    srcs = ["testdata/domain/model/plate.go"],
+    importpath = "example.test/domain/model/violations",
+)
+
+go_library(
+    name = "valueobject_violations",
+    srcs = ["testdata/domain/valueobjects/money.go"],
+    importpath = "example.test/domain/valueobjects",
+)
+
+go_library(
+    name = "clean_model",
+    srcs = ["testdata/domain/model/order.go"],
+    importpath = "example.test/domain/model/clean",
+)
+
+go_library(
+    name = "outside_domain",
+    srcs = ["testdata/application/leak.go"],
+    importpath = "example.test/application",
+)
+
+dddcheck_report(
+    name = "report",
+    deps = [
+        ":clean_model",
+        ":model_violations",
+        ":outside_domain",
+        ":valueobject_violations",
+    ],
+)
+
+go_test(
+    name = "dddcheck_test",
+    srcs = ["dddcheck_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "//lint/sarif",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

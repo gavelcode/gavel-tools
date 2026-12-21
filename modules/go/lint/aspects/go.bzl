@@ -1,9 +1,9 @@
-"""Go submission aspects: golangci-lint and archtest.
+"""Go submission aspects: golangci-lint, archtest and dddcheck.
 
 golangci-lint runs **sandboxed and hermetic** — it loads the package graph
 through a gavel-owned static `GOPACKAGESDRIVER` fed the `pkg.json` + export data
 that rules_go's `go_pkg_info_aspect` emits, so no host `go` and no network are
-needed (see docs/tier-model.md). archtest is a pure source-parsing wrapper.
+needed (see docs/tier-model.md). archtest and dddcheck are pure source-parsing wrappers.
 """
 
 load(
@@ -218,6 +218,49 @@ def _go_archtest_aspect_impl(target, ctx):
 
 go_archtest_submission_aspect = aspect(
     implementation = _go_archtest_aspect_impl,
+    toolchains = [GAVEL_LINT_TOOLCHAIN_TYPE],
+    attr_aspects = [
+        "deps",
+        "embed",
+    ],
+    attrs = {
+        "_lint_config": attr.label(default = Label("@@//:gavel_lint_config")),
+    },
+)
+
+def _go_dddcheck_aspect_impl(target, ctx):
+    transitive = _collect_dep_submissions(ctx)
+    if GoLibrary not in target:
+        return [_empty_output_groups(transitive)]
+    if ctx.label.workspace_name:
+        return [_empty_output_groups(transitive)]
+    if "/node_modules/" in ctx.label.package:
+        return [_empty_output_groups(transitive)]
+
+    srcs = _collect_srcs(ctx)
+    if not srcs:
+        return [_empty_output_groups(transitive)]
+
+    output = ctx.actions.declare_file(_safe_output_name(ctx.label) + ".dddcheck.sarif")
+    ctx.actions.run(
+        executable = gavel_lint_binary(ctx),
+        inputs = srcs + _lint_config_files(ctx),
+        outputs = [output],
+        arguments = [
+            "go-dddcheck",
+            "--config",
+            ".gavel/architecture.yml",
+            "--out",
+            output.path,
+        ] + [src.path for src in srcs],
+        mnemonic = "GavelGoDddCheck",
+        progress_message = "Checking Go domain design for %s" % ctx.label,
+    )
+
+    return [_submission_output_groups(output, transitive)]
+
+go_dddcheck_submission_aspect = aspect(
+    implementation = _go_dddcheck_aspect_impl,
     toolchains = [GAVEL_LINT_TOOLCHAIN_TYPE],
     attr_aspects = [
         "deps",

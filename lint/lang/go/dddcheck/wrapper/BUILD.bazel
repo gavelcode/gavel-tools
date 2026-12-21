@@ -1,0 +1,23 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "wrapper",
+    srcs = ["main.go"],
+    importpath = "github.com/gavelcode/gavel-tools/lint/lang/go/dddcheck/wrapper",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lint/dddcheck",
+        "//lint/lang/go/dddcheck/extractor",
+        "//lint/sarif",
+    ],
+)
+
+go_test(
+    name = "wrapper_test",
+    srcs = ["main_test.go"],
+    deps = [
+        ":wrapper",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

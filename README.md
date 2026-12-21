@@ -57,7 +57,7 @@ load("@gavel_tools_web//macros:web.bzl", "web_project")
 
 | Language   | Module | Aspects |
 |------------|--------|---------|
-| Go         | `gavel_tools_go` | golangci-lint, archtest |
+| Go         | `gavel_tools_go` | golangci-lint, archtest, dddcheck |
 | Java       | `gavel_tools_java` | PMD, CPD, SpotBugs, Error Prone, archtest |
 | Python     | `gavel_tools_python` | Ruff, Bandit, pycompile, archtest |
 | TypeScript | `gavel_tools_typescript` | ESLint, archtest |

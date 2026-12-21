@@ -100,12 +100,28 @@ filegroup(
 |------|------|-------------|
 | `.golangci.yml` | golangci-lint | the tool's own defaults |
 | `pmd-ruleset.xml` | PMD (Java) | the embedded gavel ruleset: every category enabled |
-| `.gavel/architecture.yml` | archtest | no architecture constraints |
+| `.gavel/architecture.yml` | archtest, dddcheck (its `ddd:` section) | no architecture constraints; no `ddd:` section means no domain declared, so no findings |
 
 A project whose house style conflicts with PMD's defaults (say, javadoc-on-everything
 or one-assert-per-test) writes a standard [PMD ruleset](https://pmd.github.io/pmd/pmd_userdocs_making_rulesets.html)
 excluding those rules, drops it at the workspace root as `pmd-ruleset.xml`, and adds it
 to the filegroup — no fork or module override needed.
+
+### dddcheck: tactical-DDD rules for the domain layer
+
+dddcheck holds its rules (`D1`–`D9`) once, in a language-neutral engine
+(`lint/dddcheck`) that works on a small declaration model; each language brings
+only an extractor that turns source into that model (today Go, in
+`lint/lang/go/dddcheck/extractor`), so a new language never touches the rules. It
+reads the optional `ddd:` section of the same `.gavel/architecture.yml`; the
+section's fields, defaults and validation are in `lint/dddcheck/config.go`, and
+the rule ids and messages in `lint/dddcheck/check.go` and the `rules_*.go` files.
+The optional `kernel:` key lists patterns for a Shared Kernel: those files are still
+domain code (D2, D6–D9 apply) but sit outside the role directories, so they are exempt
+from D1 and the role-based rules (D3–D5). D8 does not fire for factories of primitive
+wrappers (aliases, enums, single-field structs, anything under a `valueobjects`
+directory), because a value object's own constructor is where a raw primitive is
+legitimately wrapped.
 
 ### How archtest resolves layers
 
