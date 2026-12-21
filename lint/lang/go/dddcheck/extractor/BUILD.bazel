@@ -1,0 +1,30 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "extractor",
+    srcs = [
+        "callables.go",
+        "extract.go",
+        "primitives.go",
+        "types.go",
+    ],
+    importpath = "github.com/gavelcode/gavel-tools/lint/lang/go/dddcheck/extractor",
+    visibility = ["//visibility:public"],
+    deps = ["//lint/dddcheck"],
+)
+
+go_test(
+    name = "extractor_test",
+    srcs = [
+        "callables_test.go",
+        "files_test.go",
+        "helpers_test.go",
+        "types_test.go",
+    ],
+    deps = [
+        ":extractor",
+        "//lint/dddcheck",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

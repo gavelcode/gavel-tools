@@ -57,6 +57,10 @@ languages:
       module: gavel_tools_go
       aspect: go_archtest_submission_aspect
       sarif_suffix: .archtest.sarif
+    - name: dddcheck
+      module: gavel_tools_go
+      aspect: go_dddcheck_submission_aspect
+      sarif_suffix: .dddcheck.sarif
   java:
     - name: pmd
       module: gavel_tools_java

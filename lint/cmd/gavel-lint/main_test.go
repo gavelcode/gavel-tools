@@ -65,7 +65,7 @@ func TestDispatch_LauncherNameRunsPackagesDriver(t *testing.T) {
 
 func TestTools_AreAllRegistered(t *testing.T) {
 	want := []string{
-		"bandit", "clippy-convert", "cpd", "eslint", "error-prone", "go-archtest",
+		"bandit", "clippy-convert", "cpd", "eslint", "error-prone", "go-archtest", "go-dddcheck",
 		"golangci", "java-archtest", "nocomments", "packagesdriver", "pmd", "pycompile",
 		"python-archtest", "ruff", "rust-archtest", "spotbugs", "typescript-archtest",
 		"validate-bridge",

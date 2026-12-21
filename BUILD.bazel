@@ -22,6 +22,9 @@ exports_files(
 
 filegroup(
     name = "gavel_lint_config",
-    srcs = [".golangci.yml"],
+    srcs = [
+        ".gavel/architecture.yml",
+        ".golangci.yml",
+    ],
     visibility = ["//visibility:public"],
 )

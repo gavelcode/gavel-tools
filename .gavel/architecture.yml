@@ -1,0 +1,5 @@
+ddd:
+  domain: ["examples/dddcheck/testdata/domain/..."]
+  roles:
+    aggregates: ["model"]
+    valueobjects: ["valueobjects"]

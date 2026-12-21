@@ -14,6 +14,7 @@ import (
 
 	validatebridge "github.com/gavelcode/gavel-tools/lint/cmd/validatebridge"
 	goarchtest "github.com/gavelcode/gavel-tools/lint/lang/go/archtest/wrapper"
+	godddcheck "github.com/gavelcode/gavel-tools/lint/lang/go/dddcheck/wrapper"
 	packagesdriver "github.com/gavelcode/gavel-tools/lint/lang/go/golangci_lint/packagesdriver"
 	golangci "github.com/gavelcode/gavel-tools/lint/lang/go/golangci_lint/wrapper"
 	javaarchtest "github.com/gavelcode/gavel-tools/lint/lang/java/archtest/wrapper"
@@ -48,6 +49,7 @@ var tools = map[string]func([]string) int{
 	"error-prone":         errorprone.Main,
 	"eslint":              eslint.Main,
 	"go-archtest":         goarchtest.Main,
+	"go-dddcheck":         godddcheck.Main,
 	"golangci":            golangci.Main,
 	"java-archtest":       javaarchtest.Main,
 	"nocomments":          nocomments.Main,
