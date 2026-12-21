@@ -195,11 +195,11 @@ func run(manifestPath, stdlibDir, execRoot string, patterns []string) (*driverRe
 // archive rules_go emits (stdlibDir/<PkgPath>.a) as its ExportFile. Without an
 // explicit export, golangci-lint fails to load export data for anything that
 // imports the stdlib ("no export data for <stdlib pkg>"). rules_go leaves the
-// field empty by default; under export_stdlib it fills it with a gocache path,
-// but that compiler-cache object is not the archive gcexportdata expects, so a
-// package like internal/byteorder (reached via syscall) still fails to load.
-// The .a is the reliable export data, so it is preferred over whatever the
-// pkg.json carried. Non-standard packages, and stdlib packages with no archive
+// field empty by default, and when it does fill it, it is a gocache path: that
+// compiler-cache object is not the archive gcexportdata expects, so a package
+// like internal/byteorder (reached via syscall) still fails to load. The .a is
+// the reliable export data, so it is preferred over whatever the pkg.json
+// carried. Non-standard packages, and stdlib packages with no archive
 // on disk, are left untouched.
 func assignStdlibExports(packages []*FlatPackage, stdlibDir string) {
 	if stdlibDir == "" {

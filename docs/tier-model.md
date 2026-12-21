@@ -47,9 +47,8 @@ golangci-lint loads and type-checks the whole package graph through
 `go/packages`. That looks like it forces `no-sandbox` — until you notice
 go/packages accepts a **`GOPACKAGESDRIVER`**, and rules_go's
 `go_pkg_info_aspect` already emits the entire graph as Bazel artifacts (one
-`pkg.json` per package, plus compiled `export` data for deps and the stdlib
-under `--@rules_go//go/config:export_stdlib=True`). We declare all of those as
-action inputs and point golangci-lint at a **static driver**
+`pkg.json` per package, plus compiled `export` data for deps; the stdlib archives come from the `GoStdLib`
+provider). We declare all of those as action inputs and point golangci-lint at a **static driver**
 (`lint/lang/go/golangci_lint/packagesdriver`, run as `gavel-lint packagesdriver`:
 the wrapper re-executes itself through a symlink named for the driver, because
 `GOPACKAGESDRIVER` must be a plain executable path) that reads them and never shells
@@ -88,9 +87,8 @@ cannot load export data for anything that imports the stdlib.
 > 1. **rules_go's `pkg.json` format** — the `__BAZEL_*__` path placeholders and
 >    `FlatPackage` field names.
 > 2. **rules_go's `GoPkgInfo` provider**, loaded from the *internal* path
->    `@rules_go//go/tools/gopackagesdriver:aspect.bzl`, plus the
->    `--@rules_go//go/config:export_stdlib=True` build setting the consumer must
->    pass.
+>    `@rules_go//go/tools/gopackagesdriver:aspect.bzl`, plus the `GoStdLib`
+>    provider for the stdlib archives; no build setting is required.
 > 3. **golangci-lint's `GOPACKAGESDRIVER` protocol**, which upstream documents as
 >    *best-effort / unsupported*.
 >

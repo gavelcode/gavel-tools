@@ -66,8 +66,7 @@ load("@gavel_tools_web//macros:web.bzl", "web_project")
 > [!WARNING]
 > Two aspects run hermetic through gavel-owned glue coupled to build-rule
 > internals, and **fail at lint time, not build time** if that glue drifts: the
-> Go **golangci-lint** driver (which needs `--@rules_go//go/config:export_stdlib=True`)
-> and the TypeScript **ESLint** pnpm-store repair. **Re-validate the relevant one
+> Go **golangci-lint** driver and the TypeScript **ESLint** pnpm-store repair. **Re-validate the relevant one
 > whenever you bump `rules_go` / golangci-lint or `rules_js` / ESLint** — the
 > maintenance contracts are in
 > [the hermetic analyzer driver](docs/tier-model.md).
