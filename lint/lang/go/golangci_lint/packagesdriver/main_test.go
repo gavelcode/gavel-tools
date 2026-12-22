@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -172,6 +173,149 @@ func TestMatchRoots_SkipsStdlibForDirMatch(t *testing.T) {
 	roots := matchRoots([]string{"./fmt"}, pkgs, "/r")
 
 	assert.Empty(t, roots)
+}
+
+func TestMatchRoots_TestVariantSupersedesLibrary(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:x", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+		{ID: "//x:x_test", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go", "/r/x/a_test.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:x_test"}, roots)
+}
+
+func TestMatchRoots_SupersedingIsIndependentOfOrder(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:x_test", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go", "/r/x/a_test.go"}},
+		{ID: "//x:x", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:x_test"}, roots)
+}
+
+func TestMatchRoots_IdenticalFileSetsKeepTheFirstOnly(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:one", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+		{ID: "//x:two", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:one"}, roots)
+}
+
+func TestMatchRoots_ExternalTestStaysARoot(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:x", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+		{ID: "//x:x_xtest", PkgPath: "x_test", CompiledGoFiles: []string{"/r/x/a_ext_test.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:x", "//x:x_xtest"}, roots)
+}
+
+func TestMatchRoots_SamePathWithoutContainmentKeepsBoth(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:one", PkgPath: "x", CompiledGoFiles: []string{"/r/x/a.go"}},
+		{ID: "//x:two", PkgPath: "x", CompiledGoFiles: []string{"/r/x/b.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:one", "//x:two"}, roots)
+}
+
+func TestMatchRoots_EmptyPkgPathIsNeverMerged(t *testing.T) {
+	pkgs := []*FlatPackage{
+		{ID: "//x:one", CompiledGoFiles: []string{"/r/x/a.go"}},
+		{ID: "//x:two", CompiledGoFiles: []string{"/r/x/a.go", "/r/x/b.go"}},
+	}
+
+	roots := matchRoots([]string{"./x"}, pkgs, "/r")
+
+	assert.Equal(t, []string{"//x:one", "//x:two"}, roots)
+}
+
+func writeTestMainFixture(t *testing.T, testMainFirst bool) (manifest, dir string) {
+	t.Helper()
+	dir = t.TempDir()
+	lib := filepath.Join(dir, "a.go")
+	testFile := filepath.Join(dir, "a_test.go")
+	xtestFile := filepath.Join(dir, "a_ext_test.go")
+	testMain := filepath.Join(dir, "testmain.go")
+	require.NoError(t, os.WriteFile(lib, []byte("package a\n"), 0o644))
+	require.NoError(t, os.WriteFile(testFile, []byte("package a\n"), 0o644))
+	require.NoError(t, os.WriteFile(xtestFile, []byte("package a_test\n"), 0o644))
+	require.NoError(t, os.WriteFile(testMain, []byte("package main\n"), 0o644))
+	library := `{"ID":"//a:a","Name":"a","PkgPath":"a","GoFiles":["` + lib + `"],"CompiledGoFiles":["` + lib + `"]}`
+	generated := `{"ID":"//a:a_test","Name":"main","PkgPath":"testmain","ExportFile":"testmain.a","GoFiles":["` + testMain + `"],"CompiledGoFiles":["` + testMain + `"]}`
+	archive := `{"ID":"//a:a_test","Name":"a","PkgPath":"a","ExportFile":"a_test.a","GoFiles":["` + lib + `","` + testFile + `","` + xtestFile + `"],"CompiledGoFiles":["` + lib + `","` + testFile + `","` + xtestFile + `"]}`
+	entries := []string{library, generated, archive}
+	if !testMainFirst {
+		entries = []string{library, archive, generated}
+	}
+	pkgJSON := filepath.Join(dir, "a.pkg.json")
+	require.NoError(t, os.WriteFile(pkgJSON, []byte(strings.Join(entries, "\n")), 0o644))
+	manifest = filepath.Join(dir, "manifest")
+	require.NoError(t, os.WriteFile(manifest, []byte(pkgJSON+"\n"), 0o644))
+	return manifest, dir
+}
+
+func TestRun_GeneratedTestMainDoesNotDefineTheTestPackage(t *testing.T) {
+	for name, testMainFirst := range map[string]bool{"listed first": true, "listed last": false} {
+		t.Run(name, func(t *testing.T) {
+			manifest, dir := writeTestMainFixture(t, testMainFirst)
+
+			resp, err := run(manifest, "", dir, []string{dir})
+
+			require.NoError(t, err)
+			byID := map[string]*FlatPackage{}
+			for _, p := range resp.Packages {
+				byID[p.ID] = p
+			}
+			require.Contains(t, byID, "//a:a_test")
+			assert.Equal(t, "a", byID["//a:a_test"].PkgPath)
+			assert.Equal(t, "a_test.a", byID["//a:a_test"].ExportFile)
+			require.Contains(t, byID, "//a:a_test_xtest")
+			assert.Equal(t, "a_test", byID["//a:a_test_xtest"].PkgPath)
+		})
+	}
+}
+
+func TestRun_TestMainOnlyPackageVanishes(t *testing.T) {
+	dir := t.TempDir()
+	testMain := filepath.Join(dir, "testmain.go")
+	require.NoError(t, os.WriteFile(testMain, []byte("package main\n"), 0o644))
+	pkgJSON := filepath.Join(dir, "t.pkg.json")
+	require.NoError(t, os.WriteFile(pkgJSON, []byte(
+		`{"ID":"//t:t_test","Name":"main","PkgPath":"testmain","GoFiles":["`+testMain+`"],"CompiledGoFiles":["`+testMain+`"]}`), 0o644))
+	manifest := filepath.Join(dir, "manifest")
+	require.NoError(t, os.WriteFile(manifest, []byte(pkgJSON+"\n"), 0o644))
+
+	resp, err := run(manifest, "", dir, []string{dir})
+
+	require.NoError(t, err)
+	assert.Empty(t, resp.Packages)
+	assert.Empty(t, resp.Roots)
+}
+
+func TestRun_SupersededPackageStaysListedButIsNotARoot(t *testing.T) {
+	manifest, dir := writeTestMainFixture(t, true)
+
+	resp, err := run(manifest, "", dir, []string{dir})
+
+	require.NoError(t, err)
+	var ids []string
+	for _, p := range resp.Packages {
+		ids = append(ids, p.ID)
+	}
+	assert.ElementsMatch(t, []string{"//a:a", "//a:a_test", "//a:a_test_xtest"}, ids)
+	assert.ElementsMatch(t, []string{"//a:a_test", "//a:a_test_xtest"}, resp.Roots)
 }
 
 func TestRun_EndToEnd(t *testing.T) {

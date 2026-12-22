@@ -201,6 +201,9 @@ func loadPackages(jsonFiles []string, execRoot string) ([]*FlatPackage, error) {
 				_ = jsonFile.Close()
 				return nil, fmt.Errorf("decode %s: %w", jsonPath, err)
 			}
+			if isGeneratedTestMain(flatPackage) {
+				continue
+			}
 			resolvePaths(flatPackage, execRoot)
 			if existing, ok := packagesByID[flatPackage.ID]; ok {
 				mergePackage(existing, flatPackage)
@@ -212,6 +215,22 @@ func loadPackages(jsonFiles []string, execRoot string) ([]*FlatPackage, error) {
 		_ = jsonFile.Close()
 	}
 	return packages, nil
+}
+
+func isGeneratedTestMain(flatPackage *FlatPackage) bool {
+	files := flatPackage.CompiledGoFiles
+	if len(files) == 0 {
+		files = flatPackage.GoFiles
+	}
+	if len(files) == 0 {
+		return false
+	}
+	for _, file := range files {
+		if filepath.Base(file) != testMainFile {
+			return false
+		}
+	}
+	return true
 }
 
 func mergePackage(destination, source *FlatPackage) {
@@ -410,6 +429,7 @@ func matchFile(file string, packages []*FlatPackage, addRoot func(string)) {
 }
 
 func matchDir(directory string, recursive bool, packages []*FlatPackage, addRoot func(string)) {
+	var matched []*FlatPackage
 	for _, flatPackage := range packages {
 		if flatPackage.Standard {
 			continue
@@ -417,11 +437,56 @@ func matchDir(directory string, recursive bool, packages []*FlatPackage, addRoot
 		for _, sourceFile := range flatPackage.CompiledGoFiles {
 			fileDir := filepath.Dir(sourceFile)
 			if fileDir == directory || (recursive && strings.HasPrefix(fileDir, directory+string(filepath.Separator))) {
-				addRoot(flatPackage.ID)
+				matched = append(matched, flatPackage)
 				break
 			}
 		}
 	}
+	for _, flatPackage := range withoutSuperseded(matched) {
+		addRoot(flatPackage.ID)
+	}
+}
+
+func withoutSuperseded(matched []*FlatPackage) []*FlatPackage {
+	keptPackages := make([]*FlatPackage, 0, len(matched))
+	for index, candidate := range matched {
+		if !isSuperseded(index, matched) {
+			keptPackages = append(keptPackages, candidate)
+		}
+	}
+	return keptPackages
+}
+
+func isSuperseded(index int, matched []*FlatPackage) bool {
+	candidate := matched[index]
+	if candidate.PkgPath == "" {
+		return false
+	}
+	for otherIndex, other := range matched {
+		if otherIndex == index || other.PkgPath != candidate.PkgPath {
+			continue
+		}
+		if !containsAll(other.CompiledGoFiles, candidate.CompiledGoFiles) {
+			continue
+		}
+		if len(other.CompiledGoFiles) > len(candidate.CompiledGoFiles) || otherIndex < index {
+			return true
+		}
+	}
+	return false
+}
+
+func containsAll(files, wanted []string) bool {
+	present := make(map[string]bool, len(files))
+	for _, file := range files {
+		present[file] = true
+	}
+	for _, file := range wanted {
+		if !present[file] {
+			return false
+		}
+	}
+	return true
 }
 
 func absFrom(p, execRoot string) string {
