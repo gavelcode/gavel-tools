@@ -32,7 +32,7 @@ type toolEntry struct {
 }
 
 // variant is an alternative way to run a tool, selected by a Bazel module the
-// consumer already depends on (see the catalog.yaml header).
+// consumer already depends on (see docs/catalog.md).
 type variant struct {
 	WhenBazelDep string   `yaml:"when_bazel_dep"`
 	Module       string   `yaml:"module"`

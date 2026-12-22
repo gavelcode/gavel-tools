@@ -20,11 +20,9 @@ guiding rule: **gavel cannot have a capability gavel-tools does not publish.**
 
 ## Layer 1 — the published menu
 
-`catalog.yaml` lists, per language, every tool gavel-tools can run — for each: the
-`aspect` that runs it, the `sarif_suffix` it emits, and (only when needed) its
-`build_flags` and tool `binary` repo. It is the single source of truth, and its
-own header comment documents every field, so this page shows only a taste rather
-than copying it:
+`catalog.yaml` lists, per language, every tool gavel-tools can run. It is the single
+source of truth for the entries; this page documents what their [fields](#fields)
+mean and shows only a taste of the file:
 
 ```yaml
 languages:
@@ -41,15 +39,44 @@ languages:
 ```
 
 Tools that apply to any project regardless of its languages (today: `nocomments`)
-sit in a top-level `common` list of the same shape, which a consumer runs at most once
-per project; the yaml header is the source of truth for how it differs.
+sit in a top-level `common` list of the same shape. A consumer runs each of them at
+most once per project, never once per language, so a tool is listed either under
+`common` or under a language, never both. Common tools take no `variants`.
 
-A tool may also carry `variants`: an alternative aspect for consumers that build
-with a different ruleset (today: Clippy for rules_rs, shipped by the separate
-`gavel_tools_rust_rs` module so gavel-tools never imposes a ruleset). Every tool
-names the Bazel `module` that publishes its aspect — one module per language —
-so a consumer only depends on the languages it lints. The header
-of `catalog.yaml` documents the fields.
+### Fields
+
+There is one Bazel module per language, so a consumer's module graph only holds the
+rulesets and linters of the languages it lints. Each tool therefore names the module
+that publishes its aspect.
+
+| Field | Meaning | When absent |
+|-------|---------|-------------|
+| `module` | the Bazel module the consumer must depend on to use the aspect | the core `gavel_tools`, for aspects that load no language ruleset (e.g. the Rust archtest) |
+| `aspects_bzl` | module-relative label of the file holding the aspect | the top-level `aspects_bzl` |
+| `aspect` | the aspect name in that file | required |
+| `sarif_suffix` | suffix of the SARIF file the aspect emits | required |
+| `binary` | the repo the tool's binary comes from | the tool needs none |
+| `build_flags` | Bazel flags the aspect needs | the tool needs none |
+| `variants` | alternative aspects for other rulesets | the entry always applies |
+
+The label a consumer passes to `--aspects` is `@<module><aspects_bzl>%<aspect>`, e.g.
+`@gavel_tools_java//lint/aspects:defs.bzl%java_pmd_submission_aspect`.
+
+### Variants
+
+gavel-tools never imposes a ruleset: the default entry uses the consumer's
+`rules_rust`, and a variant swaps in another aspect when the consumer builds with
+something else (today: Clippy for rules_rs, in the separate `gavel_tools_rust_rs`
+module). `when_bazel_dep` names a module; the variant applies when the consumer's
+`MODULE.bazel` declares it. The variant's `module`, `aspects_bzl` and `aspect` replace
+the entry's, `aspects_bzl` being resolved under the variant's own `module`, and so do
+its `build_flags` when it has any.
+
+The rules_rs variant exists because rules_rs compiles with its own `rules_rust` repo,
+which the default aspect never matches. Its flags use that repo's canonical name: the
+apparent `@rules_rust` is not visible from a consumer's root module unless it
+`use_repo()`s the rules_rs extension itself, whereas the canonical name resolves in
+every consumer.
 
 > [!NOTE]
 > The catalog can't drift from the aspects it names: `catalog_test`
