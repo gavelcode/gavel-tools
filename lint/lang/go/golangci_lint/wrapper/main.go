@@ -1,12 +1,16 @@
 package wrapper
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 
 	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
@@ -14,6 +18,7 @@ import (
 const (
 	exitUsageError = 2
 	dirPermission  = 0o755
+	configFileName = ".golangci.yml"
 
 	// DriverLauncherName is the name the wrapper gives the symlink to its own
 	// binary that it hands golangci-lint as GOPACKAGESDRIVER. The multi-call
@@ -22,75 +27,185 @@ const (
 )
 
 // Main runs the golangci tool with args (the tool name already stripped) and
-// returns the process exit code.
+// returns the process exit code. With --persistent_worker it serves Bazel's
+// JSON worker protocol instead of running once.
 func Main(arguments []string) int {
-	flags := flag.NewFlagSet("golangci", flag.ExitOnError)
-	binary := flags.String("golangci-lint", "", "Path to the pinned golangci-lint binary")
-	driver := flags.String("driver", "", "Path to a gopackagesdriver executable (default: this binary under its launcher name)")
-	manifest := flags.String("manifest", "", "Path to the pkg.json manifest the driver reads")
-	goBinary := flags.String("go", "", "Path to the Go SDK binary, used to derive GOROOT")
-	stdlibDir := flags.String("stdlib-pkg-dir", "", "Directory of compiled stdlib .a archives, used as export data")
-	packageFlag := flags.String("package", "", "Go package directory to lint")
-	outputFlag := flags.String("out", "", "SARIF output path")
-	skipTests := flags.Bool("skip-tests", false, "Exclude test files from analysis")
-	_ = flags.Parse(arguments)
-
-	if *packageFlag == "" {
-		fmt.Fprintln(os.Stderr, "missing --package")
+	if slices.Contains(arguments, workerFlag) {
+		return runWorker()
+	}
+	expanded, err := expandParamFile(arguments, "")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return exitUsageError
 	}
-	if *outputFlag == "" {
-		fmt.Fprintln(os.Stderr, "missing --out")
+	lintOpts, err := parseOptions(expanded, flag.ExitOnError, os.Stderr)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		return exitUsageError
 	}
-
-	if err := run(*binary, *driver, *manifest, *goBinary, *stdlibDir, *packageFlag, *outputFlag, *skipTests); err != nil {
+	if err := runOnce(lintOpts); err != nil {
 		fmt.Fprintf(os.Stderr, "run golangci-lint: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func run(binary, driver, manifest, goBinary, stdlibDir, packageDir, outputPath string, skipTests bool) (err error) {
-	if absOut, absErr := filepath.Abs(outputPath); absErr == nil {
-		outputPath = absOut
-	}
-	if err := os.MkdirAll(filepath.Dir(outputPath), dirPermission); err != nil {
-		return fmt.Errorf("create output dir: %w", err)
-	}
+type lintOptions struct {
+	binary     string
+	driver     string
+	manifest   string
+	goBinary   string
+	stdlibDir  string
+	packageDir string
+	outputPath string
+	skipTests  bool
+}
 
-	binary, err = resolveBinary(binary)
+func parseOptions(arguments []string, handling flag.ErrorHandling, usageOutput io.Writer) (lintOptions, error) {
+	var lintOpts lintOptions
+	flags := flag.NewFlagSet("golangci", handling)
+	flags.SetOutput(usageOutput)
+	flags.StringVar(&lintOpts.binary, "golangci-lint", "", "Path to the pinned golangci-lint binary")
+	flags.StringVar(&lintOpts.driver, "driver", "", "Path to a gopackagesdriver executable (default: this binary under its launcher name)")
+	flags.StringVar(&lintOpts.manifest, "manifest", "", "Path to the pkg.json manifest the driver reads")
+	flags.StringVar(&lintOpts.goBinary, "go", "", "Path to the Go SDK binary, used to derive GOROOT")
+	flags.StringVar(&lintOpts.stdlibDir, "stdlib-pkg-dir", "", "Directory of compiled stdlib .a archives, used as export data")
+	flags.StringVar(&lintOpts.packageDir, "package", "", "Go package directory to lint")
+	flags.StringVar(&lintOpts.outputPath, "out", "", "SARIF output path")
+	flags.BoolVar(&lintOpts.skipTests, "skip-tests", false, "Exclude test files from analysis")
+	if err := flags.Parse(arguments); err != nil {
+		return lintOptions{}, fmt.Errorf("parse arguments: %w", err)
+	}
+	if lintOpts.packageDir == "" {
+		return lintOptions{}, errors.New("missing --package")
+	}
+	if lintOpts.outputPath == "" {
+		return lintOptions{}, errors.New("missing --out")
+	}
+	return lintOpts, nil
+}
+
+// expandParamFile replaces a lone @file argument by the file's lines, one
+// argument per line (Bazel's "multiline" param file format). Relative paths
+// resolve against baseDir, or the working directory when baseDir is empty.
+func expandParamFile(arguments []string, baseDir string) ([]string, error) {
+	if len(arguments) != 1 || !strings.HasPrefix(arguments[0], "@") {
+		return arguments, nil
+	}
+	path := strings.TrimPrefix(arguments[0], "@")
+	if baseDir != "" && !filepath.IsAbs(path) {
+		path = filepath.Join(baseDir, path)
+	}
+	content, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("read param file: %w", err)
 	}
+	trimmed := strings.TrimSuffix(string(content), "\n")
+	if trimmed == "" {
+		return nil, nil
+	}
+	return strings.Split(trimmed, "\n"), nil
+}
 
-	cacheDir, err := os.MkdirTemp("", "gavel-golangci-cache-*")
+// cacheDirs separates the lint cache from the other scratch locations so the
+// worker can pick a lint cache per request.
+type cacheDirs struct {
+	home    string
+	goCache string
+	lint    string
+}
+
+// environment is everything that differs between a one-shot run and a worker
+// request: where golangci-lint runs, how exec-root-relative paths resolve, and
+// where its output goes.
+type environment struct {
+	ctx       context.Context
+	caches    cacheDirs
+	execRoot  string
+	workDir   string
+	configArg string
+	stdout    io.Writer
+	stderr    io.Writer
+}
+
+func runOnce(lintOpts lintOptions) (err error) {
+	scratch, err := os.MkdirTemp("", "gavel-golangci-cache-*")
 	if err != nil {
 		return fmt.Errorf("create cache dir: %w", err)
 	}
 	defer func() {
-		if removeErr := os.RemoveAll(cacheDir); removeErr != nil && err == nil {
+		if removeErr := os.RemoveAll(scratch); removeErr != nil && err == nil {
 			err = removeErr
 		}
 	}()
+	return lint(lintOpts, environment{
+		ctx:       context.Background(),
+		caches:    cacheDirs{home: scratch, goCache: filepath.Join(scratch, "build"), lint: filepath.Join(scratch, "lint")},
+		configArg: ambientConfigArg(),
+		stdout:    os.Stdout,
+		stderr:    os.Stderr,
+	})
+}
 
-	configFile := ""
-	if _, statErr := os.Stat(".golangci.yml"); statErr == nil {
-		configFile = ".golangci.yml"
+// ambientConfigArg keeps the one-shot behaviour: use .golangci.yml when the
+// working directory has one, else let golangci-lint search by itself.
+func ambientConfigArg() string {
+	if _, err := os.Stat(configFileName); err == nil {
+		return "--config=" + configFileName
 	}
-	arguments := buildLintArgs("./"+filepath.ToSlash(packageDir), outputPath, skipTests, configFile)
-	driver, err = orSelfLauncher(driver, cacheDir)
+	return ""
+}
+
+func lint(lintOpts lintOptions, runEnv environment) error {
+	outputPath := absoluteIn(runEnv.execRoot, lintOpts.outputPath)
+	if err := os.MkdirAll(filepath.Dir(outputPath), dirPermission); err != nil {
+		return fmt.Errorf("create output dir: %w", err)
+	}
+
+	binary := lintOpts.binary
+	if runEnv.execRoot != "" && binary != "" {
+		binary = absoluteIn(runEnv.execRoot, binary)
+	}
+	binary, err := resolveBinary(binary)
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(binary, arguments...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Env = driverEnv(cacheDir, driver, manifest, goBinary, stdlibDir)
+
+	driver, err := orSelfLauncher(lintOpts.driver, runEnv.caches.home)
+	if err != nil {
+		return err
+	}
+	tools := toolPaths{
+		driver:    absoluteIn(runEnv.workDir, driver),
+		manifest:  absoluteIn(runEnv.workDir, lintOpts.manifest),
+		goBinary:  absoluteIn(runEnv.workDir, lintOpts.goBinary),
+		stdlibDir: absoluteIn(runEnv.workDir, lintOpts.stdlibDir),
+	}
+	arguments := buildLintArgs("./"+filepath.ToSlash(lintOpts.packageDir), outputPath, lintOpts.skipTests, runEnv.configArg)
+	cmd := exec.CommandContext(runEnv.ctx, binary, arguments...)
+	cmd.Dir = runEnv.workDir
+	cmd.Stdout = runEnv.stdout
+	cmd.Stderr = runEnv.stderr
+	cmd.Env = driverEnv(runEnv.caches, tools)
 	if runErr := cmd.Run(); runErr != nil {
+		if ctxErr := runEnv.ctx.Err(); ctxErr != nil {
+			return fmt.Errorf("golangci-lint interrupted: %w", ctxErr)
+		}
 		return sarif.WriteFailed(outputPath, "golangci-lint", fmt.Sprintf("golangci-lint failed to run: %v", runErr))
 	}
 	return sarif.MarkSuccessful(outputPath)
+}
+
+// absoluteIn anchors a relative path at baseDir, or at the working directory when
+// baseDir is empty. Empty paths stay empty: they mean "not provided".
+func absoluteIn(baseDir, target string) string {
+	if target == "" || filepath.IsAbs(target) {
+		return target
+	}
+	if baseDir == "" {
+		return absOrSelf(target)
+	}
+	return filepath.Join(baseDir, target)
 }
 
 // resolveBinary keeps an explicit golangci-lint path, otherwise looks it up in PATH.
@@ -135,7 +250,7 @@ func linkSelfAs(directory, launcherName string) (string, error) {
 	return launcher, nil
 }
 
-func buildLintArgs(packageDir, outputPath string, skipTests bool, configFile string) []string {
+func buildLintArgs(packageDir, outputPath string, skipTests bool, configArg string) []string {
 	arguments := []string{
 		"run",
 		packageDir,
@@ -146,8 +261,8 @@ func buildLintArgs(packageDir, outputPath string, skipTests bool, configFile str
 	if skipTests {
 		arguments = append(arguments, "--tests=false")
 	}
-	if configFile != "" {
-		arguments = append(arguments, "--config="+configFile)
+	if configArg != "" {
+		arguments = append(arguments, configArg)
 	}
 	return arguments
 }
@@ -157,30 +272,39 @@ func buildLintArgs(packageDir, outputPath string, skipTests bool, configFile str
 // manifest, so the network is off and the only Go toolchain is the pinned SDK
 // behind GOROOT. golangci-lint inherits these and forwards them to the driver
 // subprocess it spawns.
-func driverEnv(cacheDir, driver, manifest, goBinary, stdlibDir string) []string {
+func driverEnv(caches cacheDirs, tools toolPaths) []string {
 	environment := []string{
-		"PATH=" + binPath(goBinary),
-		"HOME=" + cacheDir,
+		"PATH=" + binPath(tools.goBinary),
+		"HOME=" + caches.home,
 		"GOPROXY=off",
 		"GOSUMDB=off",
 		"GOTOOLCHAIN=local",
 		"GOFLAGS=-mod=mod",
-		"GOCACHE=" + filepath.Join(cacheDir, "build"),
-		"GOLANGCI_LINT_CACHE=" + filepath.Join(cacheDir, "lint"),
+		"GOCACHE=" + caches.goCache,
+		"GOLANGCI_LINT_CACHE=" + caches.lint,
 	}
-	if driver != "" {
-		environment = append(environment, "GOPACKAGESDRIVER="+absOrSelf(driver))
+	if tools.driver != "" {
+		environment = append(environment, "GOPACKAGESDRIVER="+tools.driver)
 	}
-	if manifest != "" {
-		environment = append(environment, "GAVEL_PKG_JSON_MANIFEST="+absOrSelf(manifest))
+	if tools.manifest != "" {
+		environment = append(environment, "GAVEL_PKG_JSON_MANIFEST="+tools.manifest)
 	}
-	if goBinary != "" {
-		environment = append(environment, "GOROOT="+goRoot(goBinary))
+	if tools.goBinary != "" {
+		environment = append(environment, "GOROOT="+goRoot(tools.goBinary))
 	}
-	if stdlibDir != "" {
-		environment = append(environment, "GAVEL_STDLIB_PKG_DIR="+absOrSelf(stdlibDir))
+	if tools.stdlibDir != "" {
+		environment = append(environment, "GAVEL_STDLIB_PKG_DIR="+tools.stdlibDir)
 	}
 	return environment
+}
+
+// toolPaths are the absolute locations golangci-lint and the driver are told
+// about; they must not depend on the directory golangci-lint runs in.
+type toolPaths struct {
+	driver    string
+	manifest  string
+	goBinary  string
+	stdlibDir string
 }
 
 // binPath puts the SDK's bin directory first so golangci-lint's auxiliary

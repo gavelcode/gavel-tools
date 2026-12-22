@@ -2,7 +2,11 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "wrapper",
-    srcs = ["main.go"],
+    srcs = [
+        "lock.go",
+        "main.go",
+        "worker.go",
+    ],
     importpath = "github.com/gavelcode/gavel-tools/lint/lang/go/golangci_lint/wrapper",
     visibility = ["//lint/cmd/gavel-lint:__pkg__"],
     deps = ["//lint/sarif"],
@@ -10,7 +14,10 @@ go_library(
 
 go_test(
     name = "wrapper_test",
-    srcs = ["main_test.go"],
+    srcs = [
+        "main_test.go",
+        "worker_test.go",
+    ],
     embed = [":wrapper"],
     deps = [
         "@com_github_stretchr_testify//assert",
