@@ -69,21 +69,28 @@ gavel keeps all three.
 
 It runs as a **persistent worker**, the one analyzer outside Bazel's own sandbox.
 golangci-lint re-analyses the whole dependency closure of a package unless its cache
-already holds it, and the cache key contains the absolute path of every source file.
-A sandbox gives each action a new path, so the cache never hits and every target pays
-for the full closure again: about seven seconds each, hundreds of times. The worker
-keeps one cache and one stable root for the length of the build, and builds that root
-from the inputs Bazel declares for each action, so an undeclared file stays invisible.
-Library and test runs use separate caches; with a single one, a target's report would
-depend on which action ran first. Where workers are unavailable (remote execution,
+already holds it, and the cache key contains the absolute path of every source file. A
+sandbox gives each action a new path, so the cache never hits and every target pays for
+the full closure again: about seven seconds each, hundreds of times. The worker keeps
+one cache and one stable root for the length of the build, and builds that root from the
+inputs Bazel declares for each action, so an undeclared file stays invisible. Library
+and test runs use separate caches; with a single one, a target's report would depend on
+which action ran first. Where workers are unavailable (remote execution,
 `--strategy=GavelGoGolangCILintSARIF=sandboxed`) the same action runs sandboxed, only
 slower. Each worker locks its own directory; the next one to start removes the
 directories nobody holds, left behind by workers that were killed.
 
+The driver lists as roots only the widest package of each import path in a directory
+query. A `go_test` with `embed` holds the library and a test variant of the same files;
+golangci-lint recognises test variants by `go list` IDs, not Bazel labels, so with a
+shared cache it reports the library's findings twice when one variant comes from the
+cache and the other is re-analysed. The generated `testmain.go` package is dropped on
+load: merged by ID, it would give the test package the import path `testmain` and hide
+that the variant contains the library.
+
 The driver mirrors rules_go's own (build-tag filtering, stdlib import linking,
 test-file splitting) but adds what a sandboxed run needs: it collapses the three
-Bazel path placeholders to the exec root, merges the two same-ID `pkg.json` a
-`go_test` emits, drops the generated `testmain.go` so it is never linted, and
+Bazel path placeholders to the exec root, merges the entries that share an ID, and
 gives each stdlib package the compiled archive from `go_sdk.libs` (`<pkg>.a`) as
 its export data — rules_go leaves that field empty, and without it golangci-lint
 cannot load export data for anything that imports the stdlib.
