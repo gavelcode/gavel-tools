@@ -74,7 +74,6 @@ placeholder (version 0.0.0, no entries) means "build from source".
 
 GAVEL_LINT_VERSION = "{version}"
 
-# platform ("<os>_<arch>") -> sha256 hex of its gavel-lint binary.
 GAVEL_LINT_INTEGRITY = {{
 {os.environ["INTEGRITY_ENTRIES"]}}}
 '''
