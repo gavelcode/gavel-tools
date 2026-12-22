@@ -64,6 +64,9 @@ The organizing principle is **hermeticity** — read
   `bash .github/ci/check.sh` (tests, coverage, formatting, lint, architecture,
   vulnerabilities, …) must pass — it is exactly what CI runs.
   `bash .github/ci/fmt.sh` applies the auto-fixes.
+- The code has no comments, and the gate reports any. Only directives a tool reads stay
+  (`//go:`, `# gazelle:`, `# keep`, `# shellcheck`). Put the reason for a surprising choice
+  in `docs/`.
 - Follow [Conventional Commits](https://www.conventionalcommits.org/)
   (`feat`, `fix`, `docs`, `refactor`, …) with an imperative subject. Explain the
   *why* in the body, not the diff.

@@ -36,9 +36,6 @@ def _python_pycompile_aspect_impl(target, ctx):
     if not srcs:
         return [_empty_output_groups(transitive)]
 
-    # py_compile needs a real interpreter; take the hermetic one from the
-    # consumer's rules_python toolchain instead of a PATH python3, and declare it
-    # as an input so the action stays sandboxed.
     runtime = ctx.toolchains["@rules_python//python:toolchain_type"].py3_runtime
     interpreter_inputs = []
     interpreter_transitive = []
@@ -141,9 +138,6 @@ def _python_bandit_aspect_impl(target, ctx):
     site_packages = ctx.attr._bandit_packages.files.to_list()
     site_packages_dir = site_packages[0].path.split("/site-packages/")[0] + "/site-packages" if site_packages else ""
 
-    # Bandit (via stevedore) needs Python 3.10+, so run it under the hermetic
-    # interpreter from the consumer's rules_python toolchain rather than
-    # whatever python3 happens to be on PATH.
     runtime = ctx.toolchains["@rules_python//python:toolchain_type"].py3_runtime
     interpreter_inputs = []
     interpreter_transitive = []

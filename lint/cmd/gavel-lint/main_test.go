@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// withStub swaps the registry for a single recording tool so dispatch is tested
-// without running a real wrapper.
 func withStub(t *testing.T, name string, code int) *[]string {
 	t.Helper()
 	orig := tools

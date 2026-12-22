@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# One-command release for the gavel_tools Bazel module.
-#
-#   bash .github/ci/release.sh 0.2.0
-#
-# Bumps the module version, pushes it, waits for CI to go green on that exact
-# commit, then tags. The tag triggers .github/workflows/publish.yaml, which
-# builds the GitHub release; adding it to the gavel registry is a separate step
-# (docs/releasing.md). The only irreversible public actions — pushing the commit
-# and the tag — happen last, after every check passes and you confirm.
-#
-# RELEASE_YES=1 skips the confirmation prompt (for automation).
 
 set -euo pipefail
 
@@ -54,10 +43,6 @@ git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null 2>&1 &&
 git ls-remote --exit-code --tags origin "${TAG}" >/dev/null 2>&1 &&
   die "tag ${TAG} already exists on origin"
 
-# Bump every module, the root and each modules/<lang>: they are released from one
-# tag and share one version. In each MODULE.bazel the first `version = "..."` is
-# the module() one (ahead of every bazel_dep and tool-binary version); the
-# bazel_dep versions between our own modules are pinned to the same release.
 current="$(grep -m1 -E '^\s*version = "' MODULE.bazel | sed -E 's/.*"([^"]+)".*/\1/')"
 [ -n "${current}" ] || die "could not read the current version from MODULE.bazel"
 if [ "${current}" = "${VERSION}" ]; then

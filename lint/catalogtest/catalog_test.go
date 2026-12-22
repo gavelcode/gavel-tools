@@ -31,8 +31,6 @@ type toolEntry struct {
 	Variants    []variant `yaml:"variants"`
 }
 
-// variant is an alternative way to run a tool, selected by a Bazel module the
-// consumer already depends on (see docs/catalog.md).
 type variant struct {
 	WhenBazelDep string   `yaml:"when_bazel_dep"`
 	Module       string   `yaml:"module"`
@@ -50,14 +48,8 @@ func loadCatalog(t *testing.T) catalogFile {
 	return catalog
 }
 
-// coreModule is the module a tool belongs to when its entry names none.
 const coreModule = "gavel_tools"
 
-// moduleDefs maps each Bazel module the catalog can name to where its
-// lint/aspects/defs.bzl is visible to this test: the core module is this
-// package's own tree, the others are runfiles of the dev-only dependencies
-// declared in the root MODULE.bazel (the `+` keeps gavel_tools_rust from also
-// matching gavel_tools_rust_rs).
 var moduleDefs = map[string]string{
 	coreModule:               "../aspects/defs.bzl",
 	"gavel_tools_go":         "../../../gavel_tools_go+*/lint/aspects/defs.bzl",
@@ -68,8 +60,6 @@ var moduleDefs = map[string]string{
 	"gavel_tools_rust_rs":    "../../../gavel_tools_rust_rs+*/lint/aspects/defs.bzl",
 }
 
-// moduleFiles is the same for each module's MODULE.bazel (the core's is the
-// repository root, one level above this package).
 var moduleFiles = map[string]string{
 	coreModule:               "../../MODULE.bazel",
 	"gavel_tools_go":         "../../../gavel_tools_go+*/MODULE.bazel",
@@ -95,8 +85,6 @@ func moduleOf(name string) string {
 	return name
 }
 
-// exportedAspectsIn extracts the public aspect names a defs.bzl re-binds, which
-// is the actual set a consumer can invoke.
 func exportedAspectsIn(t *testing.T, path string) []string {
 	t.Helper()
 	defs, err := os.ReadFile(path)
@@ -109,8 +97,6 @@ func exportedAspectsIn(t *testing.T, path string) []string {
 	return exported
 }
 
-// referencedAspects groups every aspect the catalog names (tools and variants)
-// by the module that publishes it.
 func referencedAspects(catalog catalogFile) map[string][]string {
 	byModule := map[string][]string{}
 	for _, tool := range catalog.Common {
@@ -179,16 +165,11 @@ func TestCatalog_BinaryReposAreDeclaredByTheToolsModuleOnly(t *testing.T) {
 	}
 }
 
-// languageRulesets are the rulesets (and their toolchain providers) a consumer
-// chooses; gavel-tools must never make a module graph carry one the consumer
-// does not use.
 var languageRulesets = []string{
 	"rules_go", "rules_java", "rules_python", "rules_rust", "rules_rs",
 	"aspect_rules_js", "aspect_rules_ts", "aspect_rules_esbuild", "rules_nodejs", "aspect_bazel_lib",
 }
 
-// nonDevBazelDeps returns the bazel_dep names that reach a consumer's module
-// graph: a dev_dependency (literally True or the IS_RELEASE switch) does not.
 func nonDevBazelDeps(t *testing.T, path string) []string {
 	t.Helper()
 	text, err := os.ReadFile(path)
@@ -207,7 +188,6 @@ func nonDevBazelDeps(t *testing.T, path string) []string {
 }
 
 func TestModules_CoreImposesNoLanguageRulesetAndEachModuleOnlyItsOwn(t *testing.T) {
-	// Allowed non-dev bazel_deps per module: exactly its own ruleset(s).
 	allowed := map[string][]string{
 		coreModule:               {},
 		"gavel_tools_go":         {"rules_go"},
@@ -236,9 +216,6 @@ func TestModules_CoreImposesNoLanguageRulesetAndEachModuleOnlyItsOwn(t *testing.
 	}
 }
 
-// All modules (including gavel_tools_web, which the catalog does not name) are
-// released from one tag, so they share one version and depend on each other at
-// exactly that version.
 func TestModules_AllShareOneVersionAndPinEachOtherToIt(t *testing.T) {
 	files := map[string]string{"gavel_tools_web": "../../../gavel_tools_web+*/MODULE.bazel"}
 	for module, pattern := range moduleFiles {
@@ -266,9 +243,6 @@ func TestModules_AllShareOneVersionAndPinEachOtherToIt(t *testing.T) {
 	assert.Len(t, versions, 1, "every module and every gavel_tools* bazel_dep must carry the same version, got %v", versions)
 }
 
-// gavel-tools is verified on Bazel 9 only. Declaring it in module() turns a
-// Bazel 7/8 consumer's obscure loading error into a clear compatibility one, and
-// the BCR presubmits must not claim versions the modules refuse.
 func TestModules_DeclareBazel9AsTheOnlySupportedBazel(t *testing.T) {
 	files := map[string]string{"gavel_tools_web": "../../../gavel_tools_web+*/MODULE.bazel"}
 	for module, pattern := range moduleFiles {
@@ -441,8 +415,6 @@ func TestCatalog_RulesRsClippyVariantBindsToTheRulesRsModule(t *testing.T) {
 	assert.Equal(t, "rust_clippy_submission_aspect", v.Aspect)
 }
 
-// A BUILD file that cannot load for a consumer only shows when something builds
-// a label of its package, so the BCR presubmit must build the ones consumers use.
 func TestBCRPresubmit_BuildsTheCatalogAndBridgeConsumersReference(t *testing.T) {
 	text, err := os.ReadFile("../../.bcr/presubmit.yml")
 	require.NoError(t, err)

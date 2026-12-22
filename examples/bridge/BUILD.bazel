@@ -11,7 +11,6 @@ todo_library(
     srcs = ["clean.txt"],
 )
 
-# Not analysed by the aspect: its dependency's submission must still propagate.
 todo_passthrough(
     name = "passthrough",
     deps = [":hit"],

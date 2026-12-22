@@ -51,7 +51,10 @@ files end with (here `.mytool.sarif`); gavel selects results by that suffix.
 
 ## SARIF contract
 
-<!-- BEGIN CONTRACT: validated by sarif.ValidateBridge in lint/sarif/validate.go; the code wins on any disagreement -->
+`ValidateBridge` in [`lint/sarif/validate.go`](../lint/sarif/validate.go) checks this
+contract, and the code wins on any disagreement. It is stricter than gavel's own parser,
+which tolerates a missing location; do not rely on that.
+
 Each submitted file is one SARIF 2.1.0 JSON document, and its file name ends with
 the `sarif_suffix` declared in `gavel.yaml`.
 
@@ -72,7 +75,6 @@ the `sarif_suffix` declared in `gavel.yaml`.
   `executionSuccessful: true`; warning-level notifications mark partial coverage.
 - gavel computes its own finding fingerprint (from tool, `ruleId`, file and line
   content); fingerprints in the SARIF are optional.
-<!-- END CONTRACT -->
 
 To check your output the same way gavel-tools does, run
 `bazel run @gavel_tools//lint/cmd/gavel-lint -- validate-bridge FILE.sarif...`

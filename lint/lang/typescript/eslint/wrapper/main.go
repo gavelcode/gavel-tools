@@ -22,8 +22,6 @@ const (
 	storeParentDirName  = ".aspect_rules_js"
 )
 
-// Main runs the eslint tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("eslint", flag.ExitOnError)
 	eslint := flags.String("eslint", "", "Path to the ESLint executable")
@@ -73,9 +71,6 @@ func run(eslint, outputPath, config string, files []string) error {
 	return runESLint(eslintBin, outputPath, config, reportPath, absFiles)
 }
 
-// resolveESLintBin locates the ESLint executable, falling back to PATH, then
-// rewrites the path for the Bazel sandbox and repairs its pnpm store symlinks so
-// ESLint can resolve its own dependencies.
 func resolveESLintBin(eslint string) (string, error) {
 	if eslint == "" {
 		bin, err := exec.LookPath("eslint")
@@ -104,8 +99,6 @@ func toAbsolutePath(filePath string) string {
 	return filePath
 }
 
-// createReportFile reserves a temp file for ESLint's JSON output and returns a
-// cleanup that removes it.
 func createReportFile() (string, func(), error) {
 	jsonReport, err := os.CreateTemp("", "gavel-eslint-*.json")
 	if err != nil {
@@ -134,9 +127,6 @@ func runESLint(eslintBin, outputPath, config, reportPath string, files []string)
 	return convertReport(reportPath, outputPath)
 }
 
-// convertReport turns ESLint's JSON report into SARIF. The built-in `json`
-// formatter is used (not the npm SARIF formatter, which does not resolve inside
-// the sandbox), so conversion happens here.
 func convertReport(reportPath, outputPath string) error {
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
@@ -179,11 +169,6 @@ func isMisconfiguration(err error) bool {
 	return false
 }
 
-// eslintEnv builds the environment for the sandboxed ESLint run. It keeps the
-// rules_js node fs-patch on (JS_BINARY__PATCH_NODE_FS=1) so Node resolves the
-// pnpm store through the runfiles tree instead of following symlinks out to the
-// raw output tree, where the store layout is incomplete; with the patch off,
-// ESLint cannot load its own dependencies.
 func eslintEnv(eslintBin string) []string {
 	environment := make([]string, 0, len(os.Environ())+envCapacityOverhead)
 	for _, entry := range os.Environ() {
@@ -206,10 +191,6 @@ func eslintEnv(eslintBin string) []string {
 	return environment
 }
 
-// fixBrokenStoreLinks reconstructs the pnpm `s/` store directory that rules_js
-// leaves out of the materialized tree, without which every `../../s/<pkg>`
-// package symlink dangles and ESLint cannot load its dependencies. It repairs
-// the store next to the ESLint launcher plus every store found in its runfiles.
 func fixBrokenStoreLinks(eslintBin string) {
 	binDir := filepath.Dir(eslintBin)
 	toolDir := filepath.Dir(binDir)
@@ -220,11 +201,6 @@ func fixBrokenStoreLinks(eslintBin string) {
 	}
 }
 
-// findStoreDirs walks a runfiles tree and returns every pnpm store directory it
-// contains, wherever the tool's package sits. Locating the store by name rather
-// than by a hard-coded path means a gavel-tools directory reorg cannot silently
-// break store-link repair (an earlier `tools/` -> `lint/lang/` move did exactly
-// that, leaving ESLint unable to resolve its own dependencies in the sandbox).
 func findStoreDirs(root string) []string {
 	if _, err := os.Stat(root); err != nil {
 		return nil

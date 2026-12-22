@@ -1,17 +1,3 @@
-// Package packagesdriver is a static GOPACKAGESDRIVER for Bazel sandboxes.
-//
-// rules_go ships a gopackagesdriver that shells out to `bazel build` to
-// materialize the package graph — unusable inside a sandboxed aspect action
-// (nested Bazel) and, in practice, buggy for golangci-lint's relative `./pkg`
-// patterns. This driver instead reads the package-graph JSON that
-// go_pkg_info_aspect already produced as declared action inputs (a manifest of
-// .pkg.json files), resolves the Bazel path placeholders against the exec root,
-// and answers go/packages with zero Bazel calls, zero network, and zero host
-// toolchain. That is what lets golangci-lint run fully hermetic.
-//
-// The FlatPackage schema and the import/test-split resolution mirror
-// rules_go's go/tools/gopackagesdriver (Apache-2.0); they are reimplemented
-// here over stdlib-only types so gavel-tools takes on no new dependency.
 package packagesdriver
 
 import (
@@ -29,11 +15,6 @@ import (
 	"strings"
 )
 
-// buildContext applies the build constraints. Bazel hands us every source file
-// in a package; the ones whose GOOS/GOARCH suffix or //go:build line excludes
-// the host must be dropped or the type checker sees duplicate symbols (e.g.
-// uuid's node_js.go alongside node_net.go). Main replaces this default with
-// sdkBuildContext, so the tags are those of the SDK being linted.
 var buildContext = build.Default
 
 const (
@@ -48,25 +29,14 @@ const (
 	patternPrefix         = "pattern="
 	recursiveSuffix       = "/..."
 	testSuffix            = "_test.go"
-	// testMainFile is rules_go's generated go_test entrypoint. It imports
-	// build-system internals (bzltestutil) that are not in the package graph and
-	// carries unused imports, so linting it yields false positives — it must
-	// never be analyzed, only the real test sources.
-	testMainFile = "testmain.go"
-	// sdkTagsTemplate makes `go list` print the SDK's release tags on one line
-	// and its tool tags (default experiments, architecture level) on the next.
-	sdkTagsTemplate = `{{join context.ReleaseTags ","}}` + "\n" + `{{join context.ToolTags ","}}`
-	// sdkProbePackage is only a package `go list` can always resolve; the
-	// template reads the build context, not the package.
-	sdkProbePackage = "unsafe"
-	tagSeparator    = ","
-	// bufio scanner limits for the manifest (one path per line).
+	testMainFile          = "testmain.go"
+	sdkTagsTemplate       = `{{join context.ReleaseTags ","}}` + "\n" + `{{join context.ToolTags ","}}`
+	sdkProbePackage       = "unsafe"
+	tagSeparator          = ","
 	manifestBufferInitial = 64 * 1024
 	manifestBufferMax     = 1024 * 1024
 )
 
-// FlatPackage is the JSON shape shared by rules_go's pkg.json files and the
-// go/packages driver response. Imports maps an import path to a package ID.
 type FlatPackage struct {
 	ID              string
 	Name            string            `json:",omitempty"`
@@ -87,8 +57,6 @@ type driverResponse struct {
 	Packages   []*FlatPackage
 }
 
-// Main answers one go/packages driver request: the patterns arrive as arguments and
-// the JSON response goes to stdout. It always returns 0 (see fail).
 func Main(patterns []string) int {
 	execRoot, err := os.Getwd()
 	if err != nil {
@@ -109,28 +77,17 @@ func Main(patterns []string) int {
 	return 0
 }
 
-// fail prints the error but reports success: go/packages falls back to `go list`
-// on a non-zero driver exit, which would silently defeat hermeticity. A handled
-// error surfaces as an empty response instead.
 func fail(err error) int {
 	fmt.Fprintf(os.Stderr, "packagesdriver: %v\n", err)
 	_ = json.NewEncoder(os.Stdout).Encode(&driverResponse{NotHandled: true})
 	return 0
 }
 
-// sdkBuildContext returns the host build context carrying the release and tool
-// tags of the SDK under goRoot, asked of that SDK's own go command. The tags
-// compiled into this driver belong to the Go that built it: an older one
-// rejects files guarded by a newer `//go:build go1.N` or by an experiment the
-// SDK enables by default. On any failure it returns the unmodified host
-// context together with the error.
 func sdkBuildContext(goRoot string) (build.Context, error) {
 	if goRoot == "" {
 		return build.Default, fmt.Errorf("%s is not set", goRootEnv)
 	}
 	query := exec.Command(filepath.Join(goRoot, "bin", "go"), "list", "-f", sdkTagsTemplate, sdkProbePackage)
-	// Run outside the linted module: its go.work and -mod flag are irrelevant
-	// to a question about the SDK and can make `go list` refuse to start.
 	query.Dir = goRoot
 	query.Env = append(os.Environ(), "GOWORK=off", "GOFLAGS=")
 	output, err := query.Output()
@@ -191,16 +148,6 @@ func run(manifestPath, stdlibDir, execRoot string, patterns []string) (*driverRe
 	}, nil
 }
 
-// assignStdlibExports points each standard-library package at the compiled
-// archive rules_go emits (stdlibDir/<PkgPath>.a) as its ExportFile. Without an
-// explicit export, golangci-lint fails to load export data for anything that
-// imports the stdlib ("no export data for <stdlib pkg>"). rules_go leaves the
-// field empty by default, and when it does fill it, it is a gocache path: that
-// compiler-cache object is not the archive gcexportdata expects, so a package
-// like internal/byteorder (reached via syscall) still fails to load. The .a is
-// the reliable export data, so it is preferred over whatever the pkg.json
-// carried. Non-standard packages, and stdlib packages with no archive
-// on disk, are left untouched.
 func assignStdlibExports(packages []*FlatPackage, stdlibDir string) {
 	if stdlibDir == "" {
 		return
@@ -241,11 +188,6 @@ func readManifest(path string) ([]string, error) {
 	return files, scanner.Err()
 }
 
-// loadPackages decodes every JSON file (each a stream of one or more
-// FlatPackage objects) and rewrites Bazel path placeholders to absolute paths.
-// rules_go emits two pkg.json under one ID for a go_test — the generated
-// testmain and the real test sources — so same-ID packages are merged rather
-// than dropped; otherwise the sources (the files we must lint) would be lost.
 func loadPackages(jsonFiles []string, execRoot string) ([]*FlatPackage, error) {
 	packagesByID := map[string]*FlatPackage{}
 	var packages []*FlatPackage
@@ -274,9 +216,6 @@ func loadPackages(jsonFiles []string, execRoot string) ([]*FlatPackage, error) {
 	return packages, nil
 }
 
-// mergePackage folds source into destination, unioning file lists and imports.
-// Used to reunite a go_test's testmain with its test sources under their shared
-// ID.
 func mergePackage(destination, source *FlatPackage) {
 	destination.GoFiles = unionFiles(destination.GoFiles, source.GoFiles)
 	destination.CompiledGoFiles = unionFiles(destination.CompiledGoFiles, source.CompiledGoFiles)
@@ -318,11 +257,6 @@ func resolvePaths(flatPackage *FlatPackage, execRoot string) {
 	flatPackage.CompiledGoFiles = dropGenerated(selectedFiles(flatPackage))
 }
 
-// selectedFiles applies the build constraints only to non-standard packages.
-// rules_go lists the standard library with the target SDK's own `go list`, so
-// those files are already the ones that SDK compiles and need no second
-// opinion (which, from a driver that fell back to its own build context, would
-// drop Go 1.26's runtime files behind goexperiment.greenteagc).
 func selectedFiles(flatPackage *FlatPackage) []string {
 	if flatPackage.Standard {
 		return flatPackage.CompiledGoFiles
@@ -340,9 +274,6 @@ func dropGenerated(files []string) []string {
 	return keptFiles
 }
 
-// filterBuildTags keeps only the files the host build context selects, plus
-// extension-less and cgo-processed files, which MatchFile rejects but the
-// type checker needs.
 func filterBuildTags(files []string) []string {
 	keptFiles := make([]string, 0, len(files))
 	for _, f := range files {
@@ -365,9 +296,6 @@ func resolveSlice(paths []string, execRoot string) {
 	}
 }
 
-// resolvePath rewrites the three Bazel placeholders to the exec root. Inside a
-// sandbox the workspace, exec root and external output base all live under the
-// action's working directory, so all three collapse to execRoot.
 func resolvePath(rawPath, execRoot string) string {
 	if rawPath == "" {
 		return ""
@@ -380,11 +308,6 @@ func resolvePath(rawPath, execRoot string) string {
 	return rawPath
 }
 
-// resolveImports parses each compiled file's import clauses and links stdlib
-// imports, which rules_go omits from pkg.json (Bazel does not model them).
-// Dependency type info comes from each package's ExportFile, so a file that
-// cannot be parsed is skipped rather than failing the whole graph — only its
-// stdlib edges are lost, which the type checker recovers from export data.
 func resolveImports(flatPackage *FlatPackage, stdlibByPath map[string]string, fileSet *token.FileSet) {
 	for _, sourceFile := range flatPackage.CompiledGoFiles {
 		astFile, err := parser.ParseFile(fileSet, sourceFile, nil, parser.ImportsOnly)
@@ -412,9 +335,6 @@ func resolveImports(flatPackage *FlatPackage, stdlibByPath map[string]string, fi
 	}
 }
 
-// moveTestFiles splits external test files (package foo_test) into their own
-// package, mirroring go/packages. gavel's tests are black-box, so without this
-// golangci-lint would mis-attribute their findings.
 func moveTestFiles(flatPackage *FlatPackage, fileSet *token.FileSet) *FlatPackage {
 	internalGo, externalGo := splitExternalTests(flatPackage.Name, flatPackage.GoFiles, fileSet)
 	internalCompiled, externalCompiled := splitExternalTests(flatPackage.Name, flatPackage.CompiledGoFiles, fileSet)
@@ -458,8 +378,6 @@ func splitExternalTests(pkgName string, files []string, fileSet *token.FileSet) 
 	return internal, external
 }
 
-// matchRoots maps the patterns go/packages passes (file= queries or directory
-// patterns) to the package IDs whose sources satisfy them.
 func matchRoots(patterns []string, packages []*FlatPackage, execRoot string) []string {
 	var roots []string
 	seen := map[string]bool{}

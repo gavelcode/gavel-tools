@@ -1,8 +1,5 @@
 name: Publish release
 
-# Attaches the archive and binaries of each vX.Y.Z tag to its GitHub release. The
-# Bazel Central Registry PR is opened only by hand (workflow_dispatch): the
-# language modules are not accepted there, so consumers use the gavel registry.
 on:
   push:
     tags:
@@ -19,11 +16,6 @@ permissions:
   contents: write
 
 jobs:
-  # BCR's presubmit rejects GitHub's auto-generated /archive/refs/tags/ URLs
-  # because their checksums are not guaranteed stable. Publishing our own
-  # archive as an immutable release asset makes the checksum stable and
-  # removes the need for the `@bazel-io skip_check unstable_url` escape hatch.
-  # The same job attaches the prebuilt gavel-lint binaries the archive points at.
   release-archive:
     runs-on: ubuntu-latest
     env:
@@ -41,9 +33,6 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      # The archive and the helper binaries are one unit: the archive stamps each
-      # binary's checksum, so they are built together, uploaded together, and never
-      # replaced once published.
       - name: Build and upload the source archive and prebuilt binaries
         run: |
           asset="gavel-tools-${TAG}.tar.gz"
@@ -58,18 +47,12 @@ jobs:
           fi
           gh release upload "$TAG" dist/*
 
-  # One tag publishes every module in the archive: publish-to-bcr reads
-  # .bcr/config.yml (moduleRoots) and opens one BCR entry per module root, each
-  # with its own templates under .bcr/<root>/.
   publish:
     if: github.event_name == 'workflow_dispatch'
     needs: release-archive
     uses: bazel-contrib/publish-to-bcr/.github/workflows/publish.yaml@v1.4.2
     with:
       tag_name: ${{ inputs.tag_name || github.ref_name }}
-      # Read .bcr templates from the ref the workflow runs on: the tag on a
-      # tag push (future releases carry .bcr), or main on workflow_dispatch
-      # (so tags cut before .bcr existed can still be published).
       templates_ref: ${{ github.ref_name }}
       registry_fork: gavelcode/bazel-central-registry
       attest: false

@@ -56,10 +56,6 @@ func runWorker() int {
 	return 0
 }
 
-// worker holds what every request shares. golangci-lint's cache key contains
-// the absolute path of each source file, so the cache only pays off when all
-// requests run under one stable root; that root is built from declared inputs
-// only, keeping the analyzer as blind as a sandbox would.
 type worker struct {
 	execRoot  string
 	directory string
@@ -125,8 +121,6 @@ func newWorker(execRoot string, stdout io.Writer) (*worker, error) {
 	return prepared, nil
 }
 
-// prepareWorker resolves symlinks in the worker dir because macOS temp dirs live behind
-// /var, and the worker's path must be the same string golangci-lint sees.
 func prepareWorker(directory, execRoot string, stdout io.Writer) (*worker, error) {
 	resolved, err := filepath.EvalSymlinks(directory)
 	if err != nil {
@@ -241,9 +235,6 @@ func (w *worker) prepareInputs(paths []string) error {
 	return nil
 }
 
-// copyConfig materialises the config as a regular file: golangci-lint resolves
-// a symlinked config to its real location and makes every SARIF URI relative to
-// that directory instead of the working directory.
 func (w *worker) copyConfig() error {
 	content, err := os.ReadFile(filepath.Join(w.execRoot, configFileName))
 	if err != nil {
@@ -269,9 +260,6 @@ func failRequest(output io.Writer, code int, err error) int {
 	return code
 }
 
-// environment gives library and test runs separate lint caches: with one shared
-// cache, a go_test run would report findings on non-test files that its
-// go_library run had cached, making a target's SARIF depend on execution order.
 func (w *worker) environment(ctx context.Context, lintOpts lintOptions, inputPaths []string, output io.Writer) environment {
 	lintCache := "lint-tests"
 	if lintOpts.skipTests {
@@ -296,8 +284,6 @@ func isConfigFile(inputPath string) bool {
 	return filepath.Clean(inputPath) == configFileName
 }
 
-// inputLinker mirrors declared inputs into rootDir as symlinks to the exec root.
-// Directory inputs (tree artifacts) are linked as one.
 type inputLinker struct {
 	execRoot string
 	rootDir  string

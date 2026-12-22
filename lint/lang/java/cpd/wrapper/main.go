@@ -92,8 +92,6 @@ const (
 	dirPermission    = 0o755
 )
 
-// Main runs the cpd tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("cpd", flag.ExitOnError)
 	pmdPath := flags.String("pmd", "", "Path to the pinned PMD executable")
@@ -207,8 +205,6 @@ func toSARIF(cpdReport pmdCPD) sarifLog {
 	}
 }
 
-// failedSARIF reports that CPD could not produce trustworthy results, carrying
-// the concrete reason so a consumer can fix the environment.
 func failedSARIF(reason string) sarifLog {
 	return sarifLog{
 		Version: "2.1.0",

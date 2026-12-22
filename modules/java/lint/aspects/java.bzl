@@ -29,8 +29,6 @@ def _java_runtime_output_jars(target):
     return [jar for jar in target[JavaInfo].runtime_output_jars if jar.extension == "jar"]
 
 def _jvm_env(java_runtime):
-    # Run the analyzer under the toolchain JDK (hermetic) while still giving the
-    # tool's shell launcher a PATH to find coreutils (dirname, readlink, …).
     return {
         "JAVA_HOME": java_runtime.java_home,
         "PATH": "/usr/bin:/bin",
@@ -147,8 +145,6 @@ def _java_spotbugs_aspect_impl(target, ctx):
     if ctx.label.workspace_name:
         return [_empty_output_groups(transitive)]
     if not _collect_java_srcs(ctx):
-        # Resources-only java targets produce a jar without classes and
-        # SpotBugs exits non-zero when handed nothing analyzable.
         return [_empty_output_groups(transitive)]
 
     jars = _java_runtime_output_jars(target)
@@ -207,11 +203,6 @@ def _java_error_prone_aspect_impl(target, ctx):
     if not srcs:
         return [_empty_output_groups(transitive)]
 
-    # Use the classpath Bazel actually compiled this target with, not
-    # transitive_compile_time_jars: the latter is "what others compile against
-    # this target" and is empty for leaf targets like java_test, so Error Prone
-    # would see neither JUnit nor the target's own deps and report every symbol
-    # as missing. compilation_info.compilation_classpath is the real javac path.
     compilation = target[JavaInfo].compilation_info
     if compilation:
         classpath_jars = compilation.compilation_classpath.to_list()

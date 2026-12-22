@@ -18,8 +18,6 @@ const (
 	dirPermission      = 0o755
 )
 
-// Main runs the rust-archtest tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("rust-archtest", flag.ExitOnError)
 	config := flags.String("config", "", "Path to architecture.yml")
@@ -97,8 +95,6 @@ func evaluateFile(sourceFile string, config archtest.Config, rustResolver resolv
 	return archtest.Evaluate(sourceFile, layer, dedupeImports(imports), config.Layers, config.Rules), nil
 }
 
-// dedupeImports drops repeated (path, line) pairs, which a brace group such as
-// `model::{A, B}` produces, so each is reported once.
 func dedupeImports(imports []archtest.Import) []archtest.Import {
 	alreadySeen := make(map[archtest.Import]bool, len(imports))
 	unique := make([]archtest.Import, 0, len(imports))
@@ -142,9 +138,6 @@ func parseRustImports(filePath string, rustResolver resolver) (imports []archtes
 	return collector.imports, nil
 }
 
-// useCollector accumulates the imports of one file. A use statement may span
-// lines (rustfmt wraps long brace groups), so code is buffered from the `use`
-// keyword until the terminating `;`.
 type useCollector struct {
 	fileDir     string
 	resolver    resolver
@@ -153,8 +146,6 @@ type useCollector struct {
 	imports     []archtest.Import
 }
 
-// consume feeds one comment-free line of code, which may hold the start, the
-// end, or several whole use statements.
 func (c *useCollector) consume(source string, lineNum int) {
 	for source != "" {
 		if c.pending.Len() == 0 {
@@ -178,8 +169,6 @@ func (c *useCollector) consume(source string, lineNum int) {
 	}
 }
 
-// cutUseKeyword returns the text after a leading `use`, `pub use`,
-// `pub(crate) use`, `pub(super) use` or `pub(in path) use`.
 func cutUseKeyword(source string) (string, bool) {
 	if visibility, ok := strings.CutPrefix(source, "pub"); ok {
 		visibility = strings.TrimLeft(visibility, " \t")
@@ -199,7 +188,6 @@ func cutUseKeyword(source string) (string, bool) {
 	return strings.TrimSpace(rest), true
 }
 
-// stripRustLineComment drops a trailing `//` comment.
 func stripRustLineComment(code string) string {
 	if idx := strings.Index(code, "//"); idx >= 0 {
 		return code[:idx]
@@ -207,8 +195,6 @@ func stripRustLineComment(code string) string {
 	return code
 }
 
-// cleanRustCommentLine advances the block-comment state and strips comments,
-// returning the code left on the line and whether the caller should skip it.
 func cleanRustCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	if *inBlockComment {
 		idx := strings.Index(trimmed, "*/")
@@ -235,8 +221,6 @@ func cleanRustCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	return trimmed, false
 }
 
-// parseUseStatement turns the text of one use statement (without `use` and
-// `;`) into one import per leaf path of its brace tree.
 func parseUseStatement(statement, fileDir string, lineNum int, rustResolver resolver) []archtest.Import {
 	var imports []archtest.Import
 	for _, leaf := range expandUseTree("", statement) {
@@ -252,10 +236,6 @@ func parseUseStatement(statement, fileDir string, lineNum int, rustResolver reso
 	return imports
 }
 
-// expandUseTree flattens a use tree (`a::{b::{C, D}, e as f, g::*}`) into the
-// full `::` paths of its leaves, dropping aliases and glob markers. `self`
-// stands for the group's own prefix and is only reported when the group has no
-// other leaf, since any sibling already pins the same module.
 func expandUseTree(prefix, tree string) []string {
 	var leaves []string
 	sawSelf := false
@@ -270,8 +250,6 @@ func expandUseTree(prefix, tree string) []string {
 	return leaves
 }
 
-// expandUseItem expands one comma-separated element of a use tree. It reports
-// isSelf for a bare `self`, which the caller resolves against its siblings.
 func expandUseItem(prefix, treeItem string) (leaves []string, isSelf bool) {
 	if treeItem == "" {
 		return nil, false
@@ -305,7 +283,6 @@ func joinPath(prefix, suffix string) string {
 	return prefix + "::" + suffix
 }
 
-// splitTopLevel splits on commas that are not inside braces.
 func splitTopLevel(useText string) []string {
 	var parts []string
 	depth, start := 0, 0
@@ -325,8 +302,6 @@ func splitTopLevel(useText string) []string {
 	return append(parts, useText[start:])
 }
 
-// resolve maps a use path to a workspace-relative path, or "" when it cannot
-// be placed (third-party crates, or crate:: with no known package).
 func (r resolver) resolve(statement, fileDir string) string {
 	statement = strings.Join(strings.Fields(stripLeadingColons(strings.TrimSpace(statement))), "")
 	firstSegment, modulePath, _ := strings.Cut(statement, "::")
@@ -346,8 +321,6 @@ func (r resolver) resolve(statement, fileDir string) string {
 	return ""
 }
 
-// resolveSuper walks one directory up for the leading `super` and again for
-// each further `super::` in modulePath.
 func resolveSuper(fileDir, modulePath string) string {
 	currentDir := filepath.Dir(fileDir)
 	for {
@@ -377,7 +350,6 @@ func trimToModule(filePath string) string {
 
 	last := parts[len(parts)-1]
 	if len(last) > 0 && last[0] >= 'A' && last[0] <= 'Z' {
-		// A lone type sits at the module root, so the module path is empty.
 		return strings.Join(parts[:len(parts)-1], "::")
 	}
 
@@ -416,7 +388,6 @@ type resolver struct {
 	crates map[string]string
 }
 
-// crateFlag collects repeated --crate name=package flags.
 type crateFlag map[string]string
 
 func (f crateFlag) String() string {

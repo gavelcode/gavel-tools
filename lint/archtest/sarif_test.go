@@ -13,9 +13,6 @@ import (
 	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
 
-// writeSARIF reports a complete (trustworthy) run. It is a test-only
-// convenience over the production WriteSARIFWithInvocation, which always takes
-// an explicit invocation so wrappers can record partial analyses.
 func writeSARIF(path, toolName string, violations []archtest.Violation) error {
 	return archtest.WriteSARIFWithInvocation(path, toolName, violations, sarif.Successful())
 }

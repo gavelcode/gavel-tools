@@ -11,8 +11,6 @@ module(
     compatibility_level = 1,
 )
 
-# Overrides only take effect when this is the root module (dev / CI here); for
-# consumers they are ignored and the registry version of gavel_tools is used.
 bazel_dep(name = "gavel_tools", version = "0.5.2")
 local_path_override(
     module_name = "gavel_tools",
@@ -21,8 +19,6 @@ local_path_override(
 
 bazel_dep(name = "rules_python", version = "1.7.0")
 
-# Linter binary repos, owned here so the aspect labels (@ruff, @bandit) resolve
-# within this module.
 ruff_binary = use_repo_rule("//lint/lang/python/ruff:repositories.bzl", "ruff_binary")
 
 ruff_binary(

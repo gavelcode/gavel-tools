@@ -90,8 +90,6 @@ const (
 
 var pythonBinary string
 
-// Main runs the pycompile tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("pycompile", flag.ExitOnError)
 	python := flags.String("python", "", "Path to the python3 binary")
@@ -151,9 +149,6 @@ func compileFindings(filePath string) ([]finding, string) {
 
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) {
-		// The interpreter itself could not run — a tool failure, not a user
-		// syntax error — so it must surface as executionSuccessful=false, never
-		// as a finding.
 		return nil, fmt.Sprintf("py_compile could not run the interpreter on %s: %v", filePath, err)
 	}
 

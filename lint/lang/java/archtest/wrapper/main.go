@@ -21,8 +21,6 @@ const (
 	dirPermission  = 0o755
 )
 
-// Main runs the java-archtest tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("java-archtest", flag.ExitOnError)
 	config := flags.String("config", "", "Path to architecture.yml")
@@ -100,9 +98,6 @@ func evaluateFile(sourceFile string, config archtest.Config) ([]archtest.Violati
 	return archtest.Evaluate(sourceFile, layer, imports, layers, config.Rules), nil
 }
 
-// validateLayers rejects patterns that name a module source root but no
-// package. Imports carry only packages, so such a layer could never match and
-// its rules would pass silently.
 func validateLayers(layers map[string][]string) error {
 	names := make([]string, 0, len(layers))
 	for name := range layers {
@@ -120,8 +115,6 @@ func validateLayers(layers map[string][]string) error {
 	return nil
 }
 
-// selectsModuleOnly reports whether pattern has a Java source root followed by
-// nothing but wildcards.
 func selectsModuleOnly(pattern string) bool {
 	stripped := packagePath(pattern)
 	if stripped == strings.TrimSuffix(filepath.ToSlash(pattern), pathSeparator) {
@@ -135,8 +128,6 @@ func selectsModuleOnly(pattern string) bool {
 	return true
 }
 
-// packageSpaceLayers rewrites layer patterns into package space so they match
-// a Java package path independently of the module that holds the sources.
 func packageSpaceLayers(layers map[string][]string) map[string][]string {
 	result := make(map[string][]string, len(layers))
 	for name, patterns := range layers {
@@ -149,10 +140,6 @@ func packageSpaceLayers(layers map[string][]string) map[string][]string {
 	return result
 }
 
-// packagePath strips everything up to and including the first Java source root
-// (src/main/java/ or src/test/java/), leaving the package path. A path without
-// a source root is returned unchanged, so package-space and `**/` patterns
-// pass through untouched.
 func packagePath(path string) string {
 	normalized := filepath.ToSlash(path) + pathSeparator
 	rootEnd := -1
@@ -167,8 +154,6 @@ func packagePath(path string) string {
 	return strings.TrimSuffix(normalized[rootEnd:], pathSeparator)
 }
 
-// sourceRootEnd returns the index just past root in path when root starts at a
-// path boundary, or -1.
 func sourceRootEnd(path, root string) int {
 	if strings.HasPrefix(path, root) {
 		return len(root)
@@ -231,9 +216,6 @@ func parseJavaImports(filePath string) (_ []archtest.Import, err error) {
 	return imports, nil
 }
 
-// collectJavaImport records an import line and reports whether the preamble has
-// ended (a type declaration or a body line after the imports), so the caller
-// stops scanning.
 func collectJavaImport(trimmed string, lineNum int, pastPreamble *bool, imports *[]archtest.Import) bool {
 	if strings.HasPrefix(trimmed, "package ") {
 		return false
@@ -246,8 +228,6 @@ func collectJavaImport(trimmed string, lineNum int, pastPreamble *bool, imports 
 	return *pastPreamble || isJavaDeclaration(trimmed)
 }
 
-// cleanJavaCommentLine advances the block-comment state and strips comments,
-// returning the code left on the line and whether the caller should skip it.
 func cleanJavaCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	if *inBlockComment {
 		idx := strings.Index(trimmed, "*/")

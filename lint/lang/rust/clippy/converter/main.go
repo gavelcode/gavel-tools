@@ -11,9 +11,6 @@ const (
 	filePermission     = 0o644
 )
 
-// Main runs the clippy-convert tool: it reads rustc JSON diagnostics from --in
-// and writes SARIF to --out. args excludes the tool name; the return value is
-// the process exit code.
 func Main(args []string) int {
 	fs := flag.NewFlagSet("clippy-convert", flag.ContinueOnError)
 	inputPath := fs.String("in", "", "Input file (rustc JSON diagnostics)")

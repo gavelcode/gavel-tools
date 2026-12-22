@@ -27,8 +27,6 @@ var (
 	dynamicImportRe       = regexp.MustCompile(`import\(\s*['"]([^'"]+)['"]\s*\)`)
 )
 
-// Main runs the typescript-archtest tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("typescript-archtest", flag.ExitOnError)
 	config := flags.String("config", "", "Path to architecture.yml")
@@ -149,8 +147,6 @@ func parseTypeScriptImports(filePath string) (_ []archtest.Import, err error) {
 	return imports, nil
 }
 
-// cleanTSCommentLine advances the block-comment state and strips comments,
-// returning the code left on the line and whether the caller should skip it.
 func cleanTSCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	if *inBlockComment {
 		idx := strings.Index(trimmed, "*/")
@@ -177,8 +173,6 @@ func cleanTSCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	return trimmed, false
 }
 
-// matchTSImport records the import path from the first single-line import form
-// (es import, require, dynamic import) that the line matches, if any.
 func matchTSImport(trimmed, fileDir string, lineNum int, imports *[]archtest.Import) {
 	for _, importRe := range []*regexp.Regexp{esImportRe, esImportOnlyRe, requireRe, dynamicImportRe} {
 		if m := importRe.FindStringSubmatch(trimmed); m != nil {

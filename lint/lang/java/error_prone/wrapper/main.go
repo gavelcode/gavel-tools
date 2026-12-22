@@ -98,8 +98,6 @@ const (
 	baseTen        = 10
 )
 
-// Main runs the error-prone tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("error-prone", flag.ExitOnError)
 	errorProneJar := flags.String("error-prone-jar", "", "Path to error_prone_core-with-dependencies.jar")
@@ -183,9 +181,6 @@ func run(errorProneJar, dataflowJar, javacPath, outputPath, classpath string, fi
 	return writeSARIF(outputPath, toSARIF(findings, invocation))
 }
 
-// detectCompilerErrors returns the genuine javac compilation errors in stderr —
-// the ones without an Error Prone [CheckName] tag. Those mean javac could not
-// fully compile the target, so Error Prone analyzed it only partially.
 func detectCompilerErrors(stderr string) []string {
 	var errorLines []string
 	for lineText := range strings.SplitSeq(stderr, "\n") {
@@ -200,15 +195,6 @@ func detectCompilerErrors(stderr string) []string {
 	return errorLines
 }
 
-// executionInvocation classifies the Error Prone run into the SARIF invocation
-// the consumer needs. Two very different things look similar in stderr and must
-// not be conflated: javac that could not launch at all is a hard failure that
-// should fail the verdict; javac that launched but hit compilation errors (the
-// usual cause being a target whose annotation processors — Lombok, etc. — we
-// cannot replay) means Error Prone still ran and reported what it could, so the
-// analysis is degraded, not failed. Degraded runs stay executionSuccessful=true
-// and explain themselves as warnings, so a clean repo is never failed just for
-// using annotation processors.
 func executionInvocation(runErr error, compileErrors []string) sarif.Invocation {
 	var exitErr *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &exitErr) {

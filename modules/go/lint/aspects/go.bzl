@@ -59,10 +59,6 @@ def _go_golangci_lint_aspect_impl(target, ctx):
     is_test = ctx.rule.kind == "go_test"
     go_sdk = ctx.toolchains["@rules_go//go:toolchain"].sdk
 
-    # The static packages driver loads the build graph from these pre-built
-    # pkg.json files instead of shelling out to bazel or `go list`, so the whole
-    # action runs sandboxed and offline. The manifest is the driver's only entry
-    # point; the export/source/stdlib files it references must be declared inputs.
     pkg_json_files = pkg_info.pkg_json_files.to_list()
     manifest_paths = [f.path for f in pkg_json_files]
     if pkg_info.stdlib_json_file:
@@ -72,11 +68,6 @@ def _go_golangci_lint_aspect_impl(target, ctx):
 
     output = ctx.actions.declare_file(_safe_output_name(ctx.label) + ".golangci.sarif")
 
-    # The driver maps each stdlib package to its compiled .a for export data.
-    # Modern Go SDKs no longer ship a precompiled stdlib, so go_sdk.libs is empty;
-    # rules_go builds the archives separately and exposes them through the
-    # GoStdLib provider — either a pkg/ directory (pkg/<goos>_<goarch>/*.a) or, for
-    # SDKs that do ship them, the flat .a files go_sdk.libs also carries.
     stdlib = ctx.attr._go_stdlib[GoStdLib]
     stdlib_libs = stdlib.libs.to_list()
     stdlib_pkg_dir = ""
@@ -168,10 +159,6 @@ go_golangci_lint_submission_aspect = aspect(
     },
 )
 
-# _go_module_prefix recovers the module path from the target's importpath so the
-# wrapper can strip it off imports and match them to layers. Deriving it here
-# keeps the action hermetic: go.mod is never read from the sandbox, where it does
-# not exist.
 def _go_module_prefix(target, ctx):
     importpath = getattr(target[GoLibrary], "importpath", "")
     package = ctx.label.package

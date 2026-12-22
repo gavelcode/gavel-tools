@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Apply every auto-fix the gates check for, so `check.sh` goes green: format Go
-# and Starlark, regenerate BUILD files, tidy the module, and ratchet the coverage
-# baseline up to the current measurement. Safe to run repeatedly; it only writes
-# what the corresponding gate would otherwise flag.
 
 set -euo pipefail
 

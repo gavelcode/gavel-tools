@@ -4,13 +4,9 @@ exports_files([
     "integrity.bzl",
 ])
 
-# The gavel-owned toolchain type that delivers the `gavel-lint` helper binary to
-# every lint aspect. Implementations: prebuilt per-platform release binaries, or
-# a source build in development (see extensions.bzl).
 toolchain_type(
     name = "toolchain_type",
     visibility = ["//visibility:public"],
 )
 
-# Read by //lint/catalogtest, which checks what this package loads.
 exports_files(["BUILD.bazel"])

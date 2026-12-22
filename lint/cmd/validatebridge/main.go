@@ -1,6 +1,3 @@
-// Package validatebridge is the `gavel-lint validate-bridge` subcommand: it
-// checks SARIF files against the bridge contract (docs/bridge.md) so a bridge
-// author can verify their aspect's output locally.
 package validatebridge
 
 import (
@@ -17,9 +14,6 @@ const (
 	exitUsageError = 2
 )
 
-// Main runs validate-bridge with args (the tool name already stripped) and
-// returns the process exit code: 0 all files valid, 1 violations found, 2 usage
-// or I/O error.
 func Main(arguments []string) int {
 	return run(arguments, os.Stdout, os.Stderr)
 }
@@ -44,8 +38,6 @@ func run(files []string, stdout, stderr io.Writer) int {
 	return exitCode
 }
 
-// resolve anchors a relative path at the directory `bazel run` was invoked from,
-// since bazel runs binaries inside their runfiles tree.
 func resolve(file string) string {
 	if workingDir := os.Getenv("BUILD_WORKING_DIRECTORY"); workingDir != "" && !filepath.IsAbs(file) {
 		return filepath.Join(workingDir, file)

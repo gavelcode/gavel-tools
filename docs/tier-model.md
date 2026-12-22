@@ -77,7 +77,8 @@ from the inputs Bazel declares for each action, so an undeclared file stays invi
 Library and test runs use separate caches; with a single one, a target's report would
 depend on which action ran first. Where workers are unavailable (remote execution,
 `--strategy=GavelGoGolangCILintSARIF=sandboxed`) the same action runs sandboxed, only
-slower.
+slower. Each worker locks its own directory; the next one to start removes the
+directories nobody holds, left behind by workers that were killed.
 
 The driver mirrors rules_go's own (build-tag filtering, stdlib import linking,
 test-file splitting) but adds what a sandboxed run needs: it collapses the three
@@ -86,6 +87,13 @@ Bazel path placeholders to the exec root, merges the two same-ID `pkg.json` a
 gives each stdlib package the compiled archive from `go_sdk.libs` (`<pkg>.a`) as
 its export data — rules_go leaves that field empty, and without it golangci-lint
 cannot load export data for anything that imports the stdlib.
+
+Two choices look like mistakes and are not:
+
+- **Build tags come from the SDK being linted**, not from the Go that built the
+  driver: an older one drops files guarded by a newer version or experiment.
+- **golangci-lint gets a copy of its config, never a symlink.** It resolves the
+  link and makes every SARIF path relative to the directory it finds there.
 
 > [!WARNING]
 > **Maintenance contract — read before bumping `rules_go` or `golangci-lint`.**
@@ -148,3 +156,21 @@ raw, unrepaired output tree.
 > confirm the SARIF is `executionSuccessful` — before trusting the gate. A stale
 > path in this repair once shipped broken for months precisely because nothing
 > exercised it end-to-end.
+
+## What the other analyzers need
+
+- **Error Prone** compiles with the target's own javac classpath
+  (`compilation_info`). `transitive_compile_time_jars` is what others compile
+  against the target, and it is empty for leaf targets such as `java_test`, so
+  every symbol would be reported as missing.
+- **Error Prone failures are of two kinds.** If javac cannot start, the run failed.
+  If it starts but hits compilation errors, usually because the annotation
+  processors cannot be replayed, the run is complete with a warning: a clean
+  repository must not fail for using Lombok.
+- **SpotBugs** exits non-zero when there is nothing to analyse, so targets without Java
+  sources, whose jar has no classes, are skipped.
+- **Bandit and pycompile** run under the interpreter of the consumer's rules_python
+  toolchain, never the `python3` on `PATH`; Bandit needs Python 3.10 or later.
+- **Clippy** diagnostics come from the output group `clippy_output` or
+  `clippy_checks`, depending on the rules_rust version and settings of the consumer.
+  The aspect accepts both and prefers the first, which is structured.
