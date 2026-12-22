@@ -1,7 +1,9 @@
 package wrapper
 
 import (
+	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -56,7 +58,7 @@ func TestExecute_Success(t *testing.T) {
 func TestRun_MkdirAllError(t *testing.T) {
 	lint := writeFakeScript(t, "golangci-lint", 0)
 
-	err := run(lint, "", "", "", "", "./pkg", "/dev/null/impossible/out.sarif", false)
+	err := runOnce(lintOptions{binary: lint, packageDir: "./pkg", outputPath: "/dev/null/impossible/out.sarif"})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "create output dir")
@@ -66,7 +68,7 @@ func TestRun_LintNotFound(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	dir := t.TempDir()
 
-	err := run("", "", "", "", "", "./pkg", filepath.Join(dir, "out.sarif"), false)
+	err := runOnce(lintOptions{binary: "", packageDir: "./pkg", outputPath: filepath.Join(dir, "out.sarif")})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
@@ -79,7 +81,7 @@ func TestRun_LintFoundInPath(t *testing.T) {
 	t.Setenv("PATH", tmp)
 	dir := t.TempDir()
 
-	err := run("", "", "", "", "", "./pkg", filepath.Join(dir, "out.sarif"), false)
+	err := runOnce(lintOptions{binary: "", packageDir: "./pkg", outputPath: filepath.Join(dir, "out.sarif")})
 
 	require.NoError(t, err)
 }
@@ -89,7 +91,7 @@ func TestRun_CommandErrorWritesFailedSarif(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "out.sarif")
 
-	err := run(lint, "", "", "", "", "./pkg", out, false)
+	err := runOnce(lintOptions{binary: lint, packageDir: "./pkg", outputPath: out})
 
 	require.NoError(t, err)
 	data, readErr := os.ReadFile(out)
@@ -106,7 +108,7 @@ func TestRun_WithConfigFile(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(origDir) })
 	require.NoError(t, os.WriteFile(filepath.Join(dir, ".golangci.yml"), []byte("linters:\n"), 0o644))
 
-	err = run(lint, "", "", "", "", "./pkg", filepath.Join(dir, "out", "result.sarif"), false)
+	err = runOnce(lintOptions{binary: lint, packageDir: "./pkg", outputPath: filepath.Join(dir, "out", "result.sarif")})
 
 	require.NoError(t, err)
 }
@@ -133,7 +135,7 @@ func TestBuildArgs_AlwaysHasRunAndPackage(t *testing.T) {
 }
 
 func TestBuildArgs_WithConfigFile(t *testing.T) {
-	args := buildLintArgs("./pkg", "/tmp/out.sarif", false, ".golangci.yml")
+	args := buildLintArgs("./pkg", "/tmp/out.sarif", false, "--config=.golangci.yml")
 
 	assert.Contains(t, args, "--config=.golangci.yml")
 }
@@ -152,27 +154,27 @@ func TestBuildArgs_SARIFOutput(t *testing.T) {
 }
 
 func TestDriverEnv_PointsGolangciAtStaticDriver(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "/exec/driver", "/exec/manifest", "", ""))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "/exec/driver", manifest: "/exec/manifest", goBinary: "", stdlibDir: ""}))
 
 	assert.Equal(t, "/exec/driver", env["GOPACKAGESDRIVER"])
 	assert.Equal(t, "/exec/manifest", env["GAVEL_PKG_JSON_MANIFEST"])
 }
 
 func TestDriverEnv_SetsStdlibPkgDir(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "", "", "", "/exec/stdlibpkg"))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "", manifest: "", goBinary: "", stdlibDir: "/exec/stdlibpkg"}))
 
 	assert.Equal(t, "/exec/stdlibpkg", env["GAVEL_STDLIB_PKG_DIR"])
 }
 
 func TestDriverEnv_OmitsStdlibPkgDirWhenEmpty(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "", "", "", ""))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "", manifest: "", goBinary: "", stdlibDir: ""}))
 
 	_, ok := env["GAVEL_STDLIB_PKG_DIR"]
 	assert.False(t, ok, "GAVEL_STDLIB_PKG_DIR must be absent when no --stdlib-pkg-dir is provided")
 }
 
 func TestDriverEnv_CutsNetwork(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "", "", "", ""))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "", manifest: "", goBinary: "", stdlibDir: ""}))
 
 	assert.Equal(t, "off", env["GOPROXY"])
 	assert.Equal(t, "off", env["GOSUMDB"])
@@ -180,13 +182,13 @@ func TestDriverEnv_CutsNetwork(t *testing.T) {
 }
 
 func TestDriverEnv_DerivesGOROOTFromSDK(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "", "", "/sdk/go/bin/go", ""))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "", manifest: "", goBinary: "/sdk/go/bin/go", stdlibDir: ""}))
 
 	assert.Equal(t, "/sdk/go", env["GOROOT"])
 }
 
 func TestDriverEnv_OmitsGOROOTWhenNoGoBinary(t *testing.T) {
-	env := envToMap(driverEnv(t.TempDir(), "", "", "", ""))
+	env := envToMap(driverEnv(testCaches(t.TempDir()), toolPaths{driver: "", manifest: "", goBinary: "", stdlibDir: ""}))
 
 	_, ok := env["GOROOT"]
 	assert.False(t, ok, "GOROOT must be absent when no --go is provided")
@@ -194,7 +196,7 @@ func TestDriverEnv_OmitsGOROOTWhenNoGoBinary(t *testing.T) {
 
 func TestDriverEnv_IsolatedCaches(t *testing.T) {
 	cache := t.TempDir()
-	env := envToMap(driverEnv(cache, "", "", "", ""))
+	env := envToMap(driverEnv(testCaches(cache), toolPaths{driver: "", manifest: "", goBinary: "", stdlibDir: ""}))
 
 	assert.Equal(t, filepath.Join(cache, "build"), env["GOCACHE"])
 	assert.Equal(t, filepath.Join(cache, "lint"), env["GOLANGCI_LINT_CACHE"])
@@ -220,6 +222,10 @@ func TestAbsOrSelf_MakesRelativeAbsolute(t *testing.T) {
 
 	assert.True(t, filepath.IsAbs(got), "relative path should become absolute")
 	assert.True(t, strings.HasSuffix(got, filepath.Join("rel", "path")))
+}
+
+func testCaches(dir string) cacheDirs {
+	return cacheDirs{home: dir, goCache: filepath.Join(dir, "build"), lint: filepath.Join(dir, "lint")}
 }
 
 func envToMap(env []string) map[string]string {
@@ -259,7 +265,7 @@ func TestRun_WithoutDriverFlagLaunchesSelfAsPackagesDriver(t *testing.T) {
 	lint := filepath.Join(dir, "golangci-lint")
 	require.NoError(t, os.WriteFile(lint, []byte(script), 0o755))
 
-	err := run(lint, "", "", "", "", "./pkg", filepath.Join(dir, "out.sarif"), false)
+	err := runOnce(lintOptions{binary: lint, packageDir: "./pkg", outputPath: filepath.Join(dir, "out.sarif")})
 
 	require.NoError(t, err)
 	got, readErr := os.ReadFile(record)
@@ -296,4 +302,95 @@ func TestResolveBinary_KeepsExplicitPath(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, "/opt/golangci-lint", got)
+}
+
+func TestExpandParamFile(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "p.params"), []byte("--package\npkg/a\n--skip-tests\n\n--out\nx\n"), 0o644))
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"expands single paramfile", []string{"@p.params"}, []string{"--package", "pkg/a", "--skip-tests", "", "--out", "x"}},
+		{"leaves plain arguments", []string{"--package", "a"}, []string{"--package", "a"}},
+		{"leaves an at-sign among several arguments", []string{"--package", "@a"}, []string{"--package", "@a"}},
+		{"no arguments", nil, nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := expandParamFile(tc.args, dir)
+
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+func TestExpandParamFile_MissingFile(t *testing.T) {
+	_, err := expandParamFile([]string{"@missing"}, t.TempDir())
+
+	require.Error(t, err)
+}
+
+func TestMain_ExpandsParamFileInOneShotMode(t *testing.T) {
+	lint := writeFakeScript(t, "golangci-lint", 0)
+	dir := t.TempDir()
+	out := filepath.Join(dir, "out.sarif")
+	params := filepath.Join(dir, "a.params")
+	require.NoError(t, os.WriteFile(params, []byte("--golangci-lint\n"+lint+"\n--package\npkg\n--out\n"+out+"\n"), 0o644))
+
+	assert.Equal(t, 0, Main([]string{"@" + params}))
+	assert.FileExists(t, out)
+}
+
+func TestMain_MissingParamFileIsAUsageError(t *testing.T) {
+	assert.Equal(t, 2, Main([]string{"@" + filepath.Join(t.TempDir(), "missing")}))
+}
+
+func TestMain_RunErrorReturnsOne(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	lint := writeFakeScript(t, "golangci-lint", 0)
+
+	code := Main([]string{"--golangci-lint", lint, "--package", "pkg", "--out", filepath.Join(t.TempDir(), "o.sarif")})
+
+	assert.Equal(t, 1, code)
+}
+
+func TestExpandParamFile_EmptyFileYieldsNoArguments(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "empty"), nil, 0o644))
+
+	got, err := expandParamFile([]string{"@" + filepath.Join(dir, "empty")}, "")
+
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestParseOptions_ReportsFlagErrorsWithoutExiting(t *testing.T) {
+	_, err := parseOptions([]string{"--no-such-flag"}, flag.ContinueOnError, io.Discard)
+
+	require.Error(t, err)
+}
+
+func TestAbsoluteIn(t *testing.T) {
+	tests := []struct {
+		name, baseDir, target, want string
+	}{
+		{"empty stays empty", "/base", "", ""},
+		{"absolute stays", "/base", "/abs/x", "/abs/x"},
+		{"relative joins base", "/base", "rel/x", "/base/rel/x"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, absoluteIn(tc.baseDir, tc.target))
+		})
+	}
+}
+
+func TestAbsoluteIn_RelativeWithoutBaseUsesWorkingDir(t *testing.T) {
+	got := absoluteIn("", "rel/x")
+
+	assert.True(t, filepath.IsAbs(got))
+	assert.True(t, strings.HasSuffix(got, filepath.Join("rel", "x")))
 }

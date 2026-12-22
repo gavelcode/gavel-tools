@@ -20,8 +20,8 @@ build. The switch is `IS_RELEASE` in [`MODULE.bazel`](../MODULE.bazel), flipped 
 in the release archive ([releasing](releasing.md)). The pieces are in
 [`lint/toolchain/`](../lint/toolchain).
 
-Every analyzer in gavel-tools runs **sandboxed** — hermetic, cacheable, offline,
-no host access. The principle that got them all there:
+Every analyzer in gavel-tools sees **only its declared inputs** — hermetic, cacheable,
+offline, no host access. The principle that got them all there:
 
 > Before reaching for `no-sandbox`, ask whether the environment the tool needs is
 > already a Bazel artifact you can declare as an input.
@@ -66,6 +66,18 @@ use, and golangci-lint's
 has sat open since 2020. Every attempt gives up one of three things —
 golangci-lint itself, correct caching, or the sandbox. The static driver is how
 gavel keeps all three.
+
+It runs as a **persistent worker**, the one analyzer outside Bazel's own sandbox.
+golangci-lint re-analyses the whole dependency closure of a package unless its cache
+already holds it, and the cache key contains the absolute path of every source file.
+A sandbox gives each action a new path, so the cache never hits and every target pays
+for the full closure again: about seven seconds each, hundreds of times. The worker
+keeps one cache and one stable root for the length of the build, and builds that root
+from the inputs Bazel declares for each action, so an undeclared file stays invisible.
+Library and test runs use separate caches; with a single one, a target's report would
+depend on which action ran first. Where workers are unavailable (remote execution,
+`--strategy=GavelGoGolangCILintSARIF=sandboxed`) the same action runs sandboxed, only
+slower.
 
 The driver mirrors rules_go's own (build-tag filtering, stdlib import linking,
 test-file splitting) but adds what a sandboxed run needs: it collapses the three

@@ -1,9 +1,10 @@
 """Go submission aspects: golangci-lint, archtest and dddcheck.
 
-golangci-lint runs **sandboxed and hermetic** — it loads the package graph
-through a gavel-owned static `GOPACKAGESDRIVER` fed the `pkg.json` + export data
-that rules_go's `go_pkg_info_aspect` emits, so no host `go` and no network are
-needed (see docs/tier-model.md). archtest and dddcheck are pure source-parsing wrappers.
+golangci-lint runs **hermetic**, as a persistent worker that exposes only declared
+inputs — it loads the package graph through a gavel-owned static `GOPACKAGESDRIVER`
+fed the `pkg.json` + export data that rules_go's `go_pkg_info_aspect` emits, so no
+host `go` and no network are needed (see docs/tier-model.md). archtest and dddcheck
+are pure source-parsing wrappers.
 """
 
 load(
@@ -86,22 +87,17 @@ def _go_golangci_lint_aspect_impl(target, ctx):
         elif not stdlib_pkg_dir or len(stdlib_lib.dirname) < len(stdlib_pkg_dir):
             stdlib_pkg_dir = stdlib_lib.dirname
 
-    args = [
-        "--golangci-lint",
-        ctx.file._golangci_lint.path,
-        "--manifest",
-        manifest.path,
-        "--go",
-        go_sdk.go.path,
-        "--stdlib-pkg-dir",
-        stdlib_pkg_dir,
-        "--package",
-        ctx.label.package,
-        "--out",
-        output.path,
-    ]
+    args = ctx.actions.args()
+    args.use_param_file("@%s", use_always = True)
+    args.set_param_file_format("multiline")
+    args.add("--golangci-lint", ctx.file._golangci_lint)
+    args.add("--manifest", manifest)
+    args.add("--go", go_sdk.go)
+    args.add("--stdlib-pkg-dir", stdlib_pkg_dir)
+    args.add("--package", ctx.label.package)
+    args.add("--out", output)
     if not is_test:
-        args.append("--skip-tests")
+        args.add("--skip-tests")
 
     stdlib_json = [pkg_info.stdlib_json_file] if pkg_info.stdlib_json_file else []
 
@@ -129,8 +125,13 @@ def _go_golangci_lint_aspect_impl(target, ctx):
             ],
         ),
         outputs = [output],
-        arguments = ["golangci"] + args,
+        arguments = ["golangci", args],
         mnemonic = "GavelGoGolangCILintSARIF",
+        execution_requirements = {
+            "supports-workers": "1",
+            "supports-multiplex-workers": "1",
+            "requires-worker-protocol": "json",
+        },
         progress_message = "Generating golangci-lint submission for %s" % ctx.label,
         tools = [ctx.file._golangci_lint],
     )
