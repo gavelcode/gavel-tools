@@ -25,16 +25,22 @@ consumer can read the results.
 
 ## Usage
 
-gavel-tools is published to the [Bazel Central Registry](https://registry.bazel.build/modules/gavel_tools).
-Depend on it by version — no extra registry configuration needed. Bazel 9 is
-required; the supported range is each module's `bazel_compatibility` in its
+gavel-tools is published to the [gavel registry](https://github.com/gavelcode/registry).
+Add it to your `.bazelrc` and depend on a [released version](https://github.com/gavelcode/gavel-tools/releases):
+
+```
+common --registry=https://raw.githubusercontent.com/gavelcode/registry/main/
+common --registry=https://bcr.bazel.build
+```
+
+Bazel 9 is required; the supported range is each module's `bazel_compatibility` in its
 `MODULE.bazel`, so an older Bazel fails with a clear message.
 
 ```python
 # MODULE.bazel — the core plus one module per language you lint. gavel-tools
 # never adds a ruleset or linter for a language you do not use.
-bazel_dep(name = "gavel_tools", version = "0.3.10")
-bazel_dep(name = "gavel_tools_go", version = "0.3.10")  # or _java, _python, _typescript, _rust, _rust_rs
+bazel_dep(name = "gavel_tools", version = "0.5.0")
+bazel_dep(name = "gavel_tools_go", version = "0.5.0")  # or _java, _python, _typescript, _rust, _rust_rs
 ```
 
 Run a lint aspect over your targets — findings land as `*.sarif` under

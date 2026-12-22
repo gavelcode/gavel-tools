@@ -1,7 +1,7 @@
 ---
 title: Releasing
 type: how-to
-description: One command tags a version and publishes it to the Bazel Central Registry.
+description: One command tags a version; a registry entry then makes it available to consumers.
 resource: https://github.com/gavelcode/gavel-tools/blob/main/.github/ci/release.sh
 tags: [release, versioning, registry]
 ---
@@ -18,17 +18,13 @@ It bumps the version of every module (the root `MODULE.bazel` and each
 `modules/<lang>/MODULE.bazel`, which share one version), pushes it, waits for CI to pass on that
 exact commit, then tags `vX.Y.Z`. The tag drives
 [`publish.yaml`](../.github/workflows/publish.yaml), which uploads a stable
-release-asset tarball and opens one pull request adding every module at `X.Y.Z` —
-`gavel_tools` and each `gavel_tools_<lang>` — to the
-[Bazel Central Registry](https://registry.bazel.build/modules/gavel_tools). The module
-roots and their per-module templates are in [`.bcr/`](../.bcr/config.yml) (publish-to-bcr
-`moduleRoots`; each module's `source.template.json` strips the archive down to its own
-directory, and its `presubmit.yml` builds what exists in the archive).
+release-asset tarball to the GitHub release.
 
-You then approve that PR yourself — you are a listed module maintainer, so no BCR
-maintainer review is needed once the first version is in and the `presubmit.yml`
-is unchanged. (That holds per module: the first release of each *new* `gavel_tools_<lang>`
-module goes through normal BCR maintainer review.)
+Consumers see the version once it is in the
+[gavel registry](https://github.com/gavelcode/registry), the one `gavel init` writes
+to `.bazelrc`. Add one entry per module there, following the previous version: the
+`MODULE.bazel` as shipped in the release archive, a `source.json` with the archive's
+checksum, and the version in `metadata.json`.
 
 ## What a release contains
 
@@ -42,22 +38,17 @@ never to git. To try a rehearsal against a consumer, point
 (`file://…` works) and `local_path_override` at the extracted archive and at each
 `modules/<lang>` inside it.
 
-## One-time setup
-
-Publishing opens a PR against the BCR fork, so it needs a `PUBLISH_TO_BCR_TOKEN`
-secret in this repo — a classic PAT that can push to `gavelcode/bazel-central-registry`
-and open pull requests. Set it under *Settings → Secrets and variables → Actions*.
-
 ## Why the tag drives everything
 
 The version lives in the `MODULE.bazel` files — all bumped together by the release script,
 which is the only thing that edits them (`//lint:lint_test` fails if they ever differ) — so the tag and the module version can never
-disagree. The registry entry is generated from the tag, never written by hand.
+disagree.
 
-## The gavel registry is frozen
+## Bazel Central Registry
 
-Earlier versions were also mirrored to a separate [gavel registry](https://github.com/gavelcode/registry)
-(versions `0.1.0`–`0.3.10`). Now that gavel_tools is in the Bazel Central
-Registry — the default registry every Bazel user already reads — that mirror is
-frozen: no new versions are published to it. Consumers need no custom `--registry`
-line; a plain `bazel_dep` resolves against BCR.
+The central registry only has `gavel_tools` up to `0.3.11`: the pull requests that add
+the language modules have not been accepted. Running
+[`publish.yaml`](../.github/workflows/publish.yaml) by hand with a tag still opens one.
+It needs a `PUBLISH_TO_BCR_TOKEN` secret, a classic PAT that can push to
+`gavelcode/bazel-central-registry` and open pull requests; the module roots and
+templates are in [`.bcr/`](../.bcr/config.yml).

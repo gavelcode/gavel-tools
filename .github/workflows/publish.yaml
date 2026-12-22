@@ -1,7 +1,8 @@
-name: Publish to BCR
+name: Publish release
 
-# Publishes each vX.Y.Z release to the Bazel Central Registry by opening a PR
-# from the registry fork. workflow_dispatch allows publishing an existing tag.
+# Attaches the archive and binaries of each vX.Y.Z tag to its GitHub release. The
+# Bazel Central Registry PR is opened only by hand (workflow_dispatch): the
+# language modules are not accepted there, so consumers use the gavel registry.
 on:
   push:
     tags:
@@ -61,6 +62,7 @@ jobs:
   # .bcr/config.yml (moduleRoots) and opens one BCR entry per module root, each
   # with its own templates under .bcr/<root>/.
   publish:
+    if: github.event_name == 'workflow_dispatch'
     needs: release-archive
     uses: bazel-contrib/publish-to-bcr/.github/workflows/publish.yaml@v1.4.2
     with:

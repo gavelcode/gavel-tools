@@ -5,9 +5,9 @@
 #
 # Bumps the module version, pushes it, waits for CI to go green on that exact
 # commit, then tags. The tag triggers .github/workflows/publish.yaml, which
-# publishes the version to the Bazel Central Registry. The only
-# irreversible public actions — pushing the commit and the tag — happen last,
-# after every check passes and you confirm.
+# builds the GitHub release; adding it to the gavel registry is a separate step
+# (docs/releasing.md). The only irreversible public actions — pushing the commit
+# and the tag — happen last, after every check passes and you confirm.
 #
 # RELEASE_YES=1 skips the confirmation prompt (for automation).
 
@@ -90,7 +90,7 @@ while :; do
 done
 
 echo
-info "release: ready to tag ${TAG} at ${sha} — this publishes ${VERSION} to the Bazel Central Registry"
+info "release: ready to tag ${TAG} at ${sha} — this publishes the ${VERSION} release"
 if [ "${RELEASE_YES:-}" != "1" ]; then
   printf "release: push %s and publish? [y/N] " "${TAG}"
   read -r reply
