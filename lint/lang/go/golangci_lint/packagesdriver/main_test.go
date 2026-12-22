@@ -194,7 +194,6 @@ func TestRun_EndToEnd(t *testing.T) {
 	resp, err := run(manifest, stdlibDir, dir, []string{"file=" + src})
 
 	require.NoError(t, err)
-	assert.False(t, resp.NotHandled)
 	assert.Equal(t, []string{"//v:v"}, resp.Roots)
 	require.Len(t, resp.Packages, 2)
 	var verdict, fmtPkg *FlatPackage
@@ -397,16 +396,14 @@ func captureStdout(t *testing.T, fn func()) string {
 	return string(data)
 }
 
-func TestMain_HandledErrorStillExitsZeroWithNotHandledResponse(t *testing.T) {
+func TestMain_ErrorExitsNonZeroWithoutAResponse(t *testing.T) {
 	t.Setenv(manifestEnv, "")
 	var code int
 
 	out := captureStdout(t, func() { code = Main(nil) })
 
-	assert.Equal(t, 0, code, "a non-zero exit would make go/packages fall back to go list")
-	var resp driverResponse
-	require.NoError(t, json.Unmarshal([]byte(out), &resp))
-	assert.True(t, resp.NotHandled)
+	assert.Equal(t, 1, code, "go/packages falls back to go list on a NotHandled response, so an error must exit non-zero")
+	assert.Empty(t, out, "go/packages falls back to go list on a NotHandled response, so an error must not write one")
 }
 
 func TestMain_AnswersRequestWithPackagesJSON(t *testing.T) {
@@ -427,6 +424,5 @@ func TestMain_AnswersRequestWithPackagesJSON(t *testing.T) {
 	assert.Equal(t, 0, code)
 	var resp driverResponse
 	require.NoError(t, json.Unmarshal([]byte(out), &resp))
-	assert.False(t, resp.NotHandled)
 	assert.Equal(t, []string{"//v:v"}, resp.Roots)
 }
