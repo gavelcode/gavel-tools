@@ -50,11 +50,10 @@ type FlatPackage struct {
 }
 
 type driverResponse struct {
-	NotHandled bool
-	Compiler   string
-	Arch       string
-	Roots      []string `json:",omitempty"`
-	Packages   []*FlatPackage
+	Compiler string
+	Arch     string
+	Roots    []string `json:",omitempty"`
+	Packages []*FlatPackage
 }
 
 func Main(patterns []string) int {
@@ -79,8 +78,7 @@ func Main(patterns []string) int {
 
 func fail(err error) int {
 	fmt.Fprintf(os.Stderr, "packagesdriver: %v\n", err)
-	_ = json.NewEncoder(os.Stdout).Encode(&driverResponse{NotHandled: true})
-	return 0
+	return 1
 }
 
 func sdkBuildContext(goRoot string) (build.Context, error) {
