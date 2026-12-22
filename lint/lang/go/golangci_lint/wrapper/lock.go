@@ -16,11 +16,6 @@ const (
 	workerDirPattern = "gavel-golangci-worker-"
 )
 
-// acquireLock takes an exclusive flock on a file in directory and keeps it for
-// as long as the returned file stays open. The kernel drops it when the process
-// dies, even by SIGKILL, which is how sweepStale tells a dead worker's dir from
-// a live one. The file is locked under a staging name and renamed afterwards, so
-// no other worker can ever see a lock file in a live dir that is not yet locked.
 func acquireLock(directory string) (*os.File, error) {
 	staging := filepath.Join(directory, lockStagingName)
 	lockHandle, err := os.OpenFile(staging, os.O_CREATE|os.O_RDWR, lockFilePerm)
@@ -38,10 +33,6 @@ func acquireLock(directory string) (*os.File, error) {
 	return lockHandle, nil
 }
 
-// sweepStale removes worker dirs in tempRoot left behind by workers that were
-// killed. A dir is only removed when its lock can be taken, so live workers,
-// dirs still being created (no lock file yet) and ownName are never touched.
-// Best effort: every error is ignored.
 func sweepStale(ctx context.Context, tempRoot, ownName string) {
 	entries, err := os.ReadDir(tempRoot)
 	if err != nil {

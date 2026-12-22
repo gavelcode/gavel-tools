@@ -18,9 +18,6 @@ const (
 	rulesetPermission = 0o644
 )
 
-// projectRulesetName is the conventional file consumers add to their
-// //:gavel_lint_config filegroup to replace the embedded default ruleset,
-// mirroring how .golangci.yml configures the Go linter.
 const projectRulesetName = "pmd-ruleset.xml"
 
 const pmdRuleset = `<?xml version="1.0"?>
@@ -38,8 +35,6 @@ const pmdRuleset = `<?xml version="1.0"?>
 </ruleset>
 `
 
-// Main runs the pmd tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("pmd", flag.ExitOnError)
 	pmdPath := flags.String("pmd", "", "Path to the pinned PMD executable")
@@ -129,10 +124,6 @@ func writeFileList(files []string) (_ string, err error) {
 	return listFile.Name(), nil
 }
 
-// resolveRuleset prefers the consumer's pmd-ruleset.xml (threaded into the
-// sandbox via //:gavel_lint_config) and only materializes the embedded default
-// when the project does not bring its own. The boolean tells the caller
-// whether the returned file is a temporary that must be cleaned up.
 func resolveRuleset(fallbackDir string) (string, bool, error) {
 	if _, err := os.Stat(projectRulesetName); err == nil {
 		return projectRulesetName, false, nil

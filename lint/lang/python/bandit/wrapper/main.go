@@ -17,8 +17,6 @@ const (
 	dirPermission  = 0o755
 )
 
-// Main runs the bandit tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("bandit", flag.ExitOnError)
 	pythonFlag := flags.String("python", "", "Path to the python3 binary")

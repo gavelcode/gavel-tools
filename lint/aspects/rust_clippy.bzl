@@ -16,7 +16,6 @@ load(
     _submission_output_groups = "submission_output_groups",
 )
 
-# Rule kinds that compile Rust sources and so must yield Clippy output.
 _RUST_KINDS = [
     "rust_library",
     "rust_binary",
@@ -77,10 +76,6 @@ def _impl(target, ctx):
         return _skipped(target, ctx, transitive)
     og = target[OutputGroupInfo]
 
-    # rules_rust surfaces Clippy diagnostics under one of two output-group names
-    # depending on its version and the consumer's clippy settings. Prefer the
-    # structured `clippy_output` the converter expects, and fall back to
-    # `clippy_checks`, so the aspect works whatever rules_rust the consumer pins.
     if not hasattr(og, "clippy_output"):
         if not hasattr(og, "clippy_checks"):
             return _skipped(target, ctx, transitive)

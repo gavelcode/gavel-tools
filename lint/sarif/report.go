@@ -8,10 +8,6 @@ import (
 
 const filePermission = 0o644
 
-// MarkSuccessful guarantees the SARIF the tool already wrote at reportPath carries an
-// executionSuccessful flag on every run, injecting true where the tool emitted
-// no invocation. A flag the tool set itself (e.g. PMD's) is left untouched. Use
-// for tools that write their own SARIF and completed successfully.
 func MarkSuccessful(reportPath string) error {
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
@@ -34,9 +30,6 @@ func MarkSuccessful(reportPath string) error {
 	return writeJSON(reportPath, document)
 }
 
-// WriteFailed overwrites reportPath with a minimal SARIF reporting that toolName could
-// not complete, carrying reason as an error-level notification — for when the
-// tool produced no usable output.
 func WriteFailed(reportPath, toolName, reason string) error {
 	document := map[string]any{
 		"version": "2.1.0",

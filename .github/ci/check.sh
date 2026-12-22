@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# The gavel-tools quality gate. Runs every verification the CI enforces, in one
-# place, so `bash .github/ci/check.sh` locally is exactly what CI runs. Gates are
-# read-only; the two that must mutate to check (gazelle, go mod tidy) restore the
-# tree before returning. Exit is non-zero if any gate fails; all gates run so you
-# see the full picture, not just the first failure.
 
 set -uo pipefail
 
@@ -128,6 +123,46 @@ gate_selflint() {
   fi
 }
 
+gate_nocomments() {
+  info "nocomments — no comments in any tracked file, tool directives aside"
+  local report out
+  report="$(mktemp)"
+  if ! bazel build //lint/cmd/gavel-lint >/dev/null 2>&1 ||
+    ! git ls-files -z -- ':!examples/nocomments/testdata' |
+    xargs -0 "${GAVEL_LINT}" nocomments --out "${report}"; then
+    fail "nocomments: the detector did not run"
+    record "nocomments"
+    rm -f "${report}"
+    return
+  fi
+  out="$(python3 -I - "${report}" <<'PY'
+import json, re, sys
+
+directive = re.compile(r"^\s*# (gazelle:|shellcheck )|# keep$")
+for run in json.load(open(sys.argv[1]))["runs"]:
+    for invocation in run.get("invocations", []):
+        if not invocation["executionSuccessful"]:
+            print("the detector could not read every file")
+    for result in run["results"]:
+        if result["ruleId"] != "nocomments/comment":
+            continue
+        location = result["locations"][0]["physicalLocation"]
+        path, number = location["artifactLocation"]["uri"], location["region"]["startLine"]
+        text = open(path).read().splitlines()[number - 1]
+        if not directive.search(text):
+            print(f"{path}:{number}: {text.strip()}")
+PY
+  )"
+  rm -f "${report}"
+  if [ -n "${out}" ]; then
+    fail "nocomments: comments found"
+    printf '%s\n' "${out}"
+    record "nocomments"
+  else
+    pass "nocomments: none"
+  fi
+}
+
 gate_deadcode() {
   info "deadcode — unreachable code"
   local out
@@ -198,6 +233,7 @@ main() {
   gate_buildifier
   gate_gazelle
   gate_selflint
+  gate_nocomments
   gate_deadcode
   gate_govulncheck
   gate_gomodtidy

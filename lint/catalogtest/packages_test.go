@@ -12,16 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// consumerPackages lists, per module, the Bazel packages a consumer loads or
-// references (labels in the catalog, toolchains, aspects, macros). It is explicit
-// on purpose: adding a package a consumer can reach means adding it here, and so
-// to the data of this test.
-//
-// Why this exists: a release (IS_RELEASE) makes rules_go and gazelle dev
-// dependencies, so they are not in a consumer's module graph. A BUILD file that
-// loads from one fails to load for the consumer, and with it every label in that
-// package. gavel-tools 0.4.0 shipped exactly that in //lint, making
-// @gavel_tools//lint:catalog.yaml unusable.
 var consumerPackages = map[string][]string{
 	coreModule: {
 		"", "lint", "lint/aspects", "lint/toolchain", "lint/toolchain/source",
@@ -49,12 +39,8 @@ var consumerPackages = map[string][]string{
 	},
 }
 
-// repositoryGeneratedByExtensions are repos a consumer-facing BUILD file may load
-// from although they are not bazel_deps: Bazel's own, and the ones a non-dev
-// module extension of the same module generates.
 var repositoryGeneratedByExtensions = []string{"bazel_tools", "gavel_eslint"}
 
-// buildFilePath is where the data of this test exposes a package's BUILD file.
 func buildFilePath(t *testing.T, module, pkg string) string {
 	t.Helper()
 	if module == coreModule {
@@ -71,9 +57,6 @@ func moduleFilePath(t *testing.T, module string) string {
 	return globOne(t, "../../../"+module+"+*/MODULE.bazel")
 }
 
-// devRepos returns the apparent repo names of the bazel_deps a MODULE.bazel
-// declares as dev dependencies (True, or the IS_RELEASE switch), and the ones it
-// declares for consumers.
 func devRepos(t *testing.T, modulePath string) (dev, regular map[string]bool) {
 	t.Helper()
 	text, err := os.ReadFile(modulePath)
@@ -99,8 +82,6 @@ func devRepos(t *testing.T, modulePath string) (dev, regular map[string]bool) {
 
 var loadLabel = regexp.MustCompile(`(?m)^\s*load\(\s*"([^"]+)"`)
 
-// repoOf returns the apparent repo a load label names, "" for a label of the
-// package's own repo.
 func repoOf(label string) string {
 	if !strings.HasPrefix(label, "@") {
 		return ""

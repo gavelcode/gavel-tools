@@ -1,7 +1,3 @@
-// Command gavel-lint is the single prebuilt helper binary behind every gavel
-// lint aspect: `gavel-lint <tool> [args...]`. One multi-call binary instead of a
-// binary per wrapper means a consumer downloads (or builds) exactly one artifact
-// per platform. See docs/tier-model.md.
 package main
 
 import (
@@ -35,13 +31,8 @@ import (
 
 const exitUsageError = 2
 
-// packagesDriverLauncher is the commandLine[0] under which the golangci wrapper
-// re-executes this binary as a GOPACKAGESDRIVER (a driver cannot take a
-// subcommand argument).
 const packagesDriverLauncher = golangci.DriverLauncherName
 
-// tools maps each subcommand to its entry point. Entry points take the
-// arguments after the tool name and return the process exit code.
 var tools = map[string]func([]string) int{
 	"bandit":              bandit.Main,
 	"clippy-convert":      clippy.Main,

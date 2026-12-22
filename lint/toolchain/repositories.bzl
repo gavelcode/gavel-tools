@@ -12,8 +12,6 @@ _TOOLCHAIN_TYPE = str(Label("//lint/toolchain:toolchain_type"))
 _TOOLCHAIN_RULE_BZL = str(Label("//lint/toolchain:toolchain.bzl"))
 _SOURCE_IMPL = str(Label("//lint/toolchain/source:impl"))
 
-# Where release binaries live; swap it with GAVEL_LINT_BASE_URL (a --repo_env) to
-# test a locally built release without publishing one.
 _RELEASE_BASE_URL = "https://github.com/gavelcode/gavel-tools/releases/download/v{version}"
 BASE_URL_ENV = "GAVEL_LINT_BASE_URL"
 
@@ -25,7 +23,6 @@ GAVEL_LINT_PLATFORMS = {
 }
 
 def _reproducible(rctx):
-    # repo_metadata exists from Bazel 8.3; older Bazels just refetch on demand.
     if hasattr(rctx, "repo_metadata"):
         return rctx.repo_metadata(reproducible = True)
     return None

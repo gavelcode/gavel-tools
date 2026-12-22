@@ -13,9 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The files handed to this test are exactly the gavel_submissions output group
-// of //examples/bridge:report, i.e. what `bazel build --output_groups=gavel_submissions`
-// would yield for the report's deps: wrapper -> passthrough -> hit, plus clean.
 func submissions(t *testing.T) map[string][]byte {
 	t.Helper()
 	files := map[string][]byte{}
@@ -37,8 +34,6 @@ func TestSubmissionsCarryTransitiveDeps(t *testing.T) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
-	// passthrough is skipped by the aspect (forwarded via gavel_forward), so its
-	// dependency's submission must still reach the top.
 	assert.Equal(t, []string{
 		"examples_bridge_clean.todo.sarif",
 		"examples_bridge_hit.todo.sarif",

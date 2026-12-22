@@ -17,8 +17,6 @@ const (
 	dirPermission  = 0o755
 )
 
-// Main runs the ruff tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("ruff", flag.ExitOnError)
 	ruffPath := flags.String("ruff", "", "Path to the pinned Ruff executable")

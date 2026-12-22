@@ -1,25 +1,4 @@
 #!/usr/bin/env bash
-# Builds everything a release publishes, from a tag:
-#
-#   bash .github/ci/release_prep.sh vX.Y.Z [OUT_DIR]      # OUT_DIR defaults to ./dist
-#
-#   gavel-lint-<os>_<arch>      prebuilt helper binaries (see lint/toolchain/)
-#   gavel-tools-vX.Y.Z.tar.gz   the BCR source archive, with the release stamp applied
-#
-# The stamp exists only in the archive, never in git: it flips IS_RELEASE in
-# MODULE.bazel and writes lint/toolchain/integrity.bzl (version + sha256 of each
-# binary). Development builds gavel-lint from source; the stamped archive
-# downloads these binaries instead, so consumers never compile Go for gavel.
-#
-# The one archive holds every module (the root gavel_tools and modules/<lang>,
-# each published to the BCR from its own root, see .bcr/config.yml). They are
-# released from one tag, so each MODULE.bazel must be at the tag's version and
-# pin its gavel_tools* bazel_deps to it; the stamp checks that for all of them.
-#
-# GAVEL_RELEASE_TREEISH   what to archive instead of the tag (default: the tag);
-#                         for rehearsing on an uncommitted tree.
-# GAVEL_RELEASE_STAMP_VERSION=1  stamp the tag's version into every MODULE.bazel instead of
-#                         requiring it to match (local rehearsals only).
 
 set -euo pipefail
 
@@ -40,8 +19,6 @@ cd "${ROOT}"
 mkdir -p "${OUT_DIR}"
 OUT_DIR="$(cd "${OUT_DIR}" && pwd)"
 
-# The platforms must match GAVEL_LINT_PLATFORMS in lint/toolchain/repositories.bzl;
-# the archive check below fails the release if one is missing from the stamp.
 PLATFORMS=(darwin_amd64 darwin_arm64 linux_amd64 linux_arm64)
 
 sha256_of() {
@@ -52,16 +29,12 @@ sha256_of() {
   fi
 }
 
-# --- Binaries ---------------------------------------------------------------
-# Static, stripped, path-independent builds so the same source gives the same
-# bytes on any runner. gavel-lint is pure Go (no cgo).
 for platform in "${PLATFORMS[@]}"; do
   CGO_ENABLED=0 GOOS="${platform%_*}" GOARCH="${platform#*_}" \
     go build -trimpath -buildvcs=false -ldflags="-s -w" \
     -o "${OUT_DIR}/gavel-lint-${platform}" ./lint/cmd/gavel-lint
 done
 
-# A binary that cannot even print its usage must not ship.
 host="$(go env GOOS)_$(go env GOARCH)"
 if [ -x "${OUT_DIR}/gavel-lint-${host}" ]; then
   usage="$("${OUT_DIR}/gavel-lint-${host}" 2>&1 || true)"
@@ -69,7 +42,6 @@ if [ -x "${OUT_DIR}/gavel-lint-${host}" ]; then
     die "smoke test failed for gavel-lint-${host}: ${usage}"
 fi
 
-# --- Source archive with the release stamp ---------------------------------
 ARCHIVE="${OUT_DIR}/gavel-tools-${TAG}.tar.gz"
 PREFIX="gavel-tools-${VERSION}"
 STAMP_VERSION="${GAVEL_RELEASE_STAMP_VERSION:-0}"
@@ -84,8 +56,6 @@ RAW_TAR="$(mktemp)"
 trap 'rm -f "${RAW_TAR}"' EXIT
 git archive --format=tar --prefix="${PREFIX}/" "${TREEISH}" >"${RAW_TAR}"
 
-# Rewrite the two stamped members and leave every other byte of the git archive
-# alone; no timestamps are added, so the same inputs give the same checksum.
 INTEGRITY_ENTRIES="${integrity_entries}" VERSION="${VERSION}" PREFIX="${PREFIX}" \
   STAMP_VERSION="${STAMP_VERSION}" RAW_TAR="${RAW_TAR}" ARCHIVE="${ARCHIVE}" \
   python3 -I - <<'PY'
@@ -104,7 +74,6 @@ placeholder (version 0.0.0, no entries) means "build from source".
 
 GAVEL_LINT_VERSION = "{version}"
 
-# platform ("<os>_<arch>") -> sha256 hex of its gavel-lint binary.
 GAVEL_LINT_INTEGRITY = {{
 {os.environ["INTEGRITY_ENTRIES"]}}}
 '''
@@ -150,12 +119,10 @@ if missing or len(seen) < 3:
     sys.exit(f"release_prep: archive lacks {sorted(missing)} or the modules/<lang> module files (saw {sorted(seen)})")
 
 with open(os.environ["ARCHIVE"], "wb") as raw:
-    # mtime=0 keeps the gzip header free of the build time.
     with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
         gz.write(out.getvalue())
 PY
 
-# Every platform must be stamped, or that platform's consumers cannot build.
 stamp="$(tar -xzOf "${ARCHIVE}" "${PREFIX}/lint/toolchain/integrity.bzl")"
 for platform in "${PLATFORMS[@]}"; do
   grep -q "\"${platform}\": \"[0-9a-f]\{64\}\"" <<<"${stamp}" ||

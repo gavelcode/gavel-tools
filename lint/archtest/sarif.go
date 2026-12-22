@@ -18,9 +18,6 @@ const (
 	filePermission = 0o644
 )
 
-// WriteSARIFWithInvocation writes the report carrying an explicit invocation, so
-// a wrapper that could only analyze its inputs partially can record
-// executionSuccessful=false and why, instead of failing silently.
 func WriteSARIFWithInvocation(reportPath, toolName string, violations []Violation, invocation sarif.Invocation) error {
 	rules := collectRuleDescriptors(violations)
 	results := buildResults(violations)

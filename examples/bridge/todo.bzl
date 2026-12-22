@@ -5,8 +5,6 @@ Copy this to start a bridge of your own; the docs are in docs/bridge.md.
 
 load("//lint:bridge.bzl", "GAVEL_ATTR_ASPECTS", "gavel_forward", "gavel_output_name", "gavel_submission")
 
-# One SARIF result per line containing TODO; plain awk, no network, no host tools
-# beyond the shell.
 _AWK = r"""
 BEGIN {
   printf "{\"version\":\"2.1.0\",\"runs\":[{\"tool\":{\"driver\":{\"name\":\"todo\"}},\"results\":["
@@ -53,7 +51,6 @@ todo_library = rule(
     },
 )
 
-# A kind the aspect does not analyse, to prove skipped targets stay transparent.
 todo_passthrough = rule(
     implementation = _library_impl,
     attrs = {
@@ -68,7 +65,6 @@ def _report_impl(ctx):
         for dep in ctx.attr.deps
     ]))]
 
-# Test harness: exposes what `--output_groups=gavel_submissions` would build.
 todo_report = rule(
     implementation = _report_impl,
     attrs = {"deps": attr.label_list(aspects = [todo_aspect])},

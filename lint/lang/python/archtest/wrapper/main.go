@@ -18,8 +18,6 @@ const (
 	expectedParts  = 2
 )
 
-// Main runs the python-archtest tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("python-archtest", flag.ExitOnError)
 	config := flags.String("config", "", "Path to architecture.yml")
@@ -129,8 +127,6 @@ func parsePythonImports(filePath string) (_ []archtest.Import, err error) {
 	return imports, nil
 }
 
-// collectPythonImport records an `import`/`from` statement, tracking whether the
-// parser is inside a parenthesised multi-line import across calls.
 func collectPythonImport(trimmed, fileDir string, lineNum int, inParenImport *bool, imports *[]archtest.Import) {
 	if *inParenImport {
 		if strings.Contains(trimmed, ")") {
@@ -150,8 +146,6 @@ func collectPythonImport(trimmed, fileDir string, lineNum int, inParenImport *bo
 	}
 }
 
-// advanceTripleQuote tracks Python triple-quoted string state, reporting whether
-// the line is inside (or opens/closes) one and should be skipped.
 func advanceTripleQuote(lineText string, inTripleQuote *bool, tripleQuoteChar *string) bool {
 	if *inTripleQuote {
 		if containsTripleQuote(lineText, *tripleQuoteChar) {
@@ -170,8 +164,6 @@ func advanceTripleQuote(lineText string, inTripleQuote *bool, tripleQuoteChar *s
 	return false
 }
 
-// handlePythonFrom records a `from … import …` and reports whether the import
-// continues across lines (open parenthesis or backslash).
 func handlePythonFrom(trimmed, fileDir string, lineNum int, imports *[]archtest.Import) bool {
 	importPath, continuation := parseFromImport(trimmed, fileDir, lineNum)
 	if importPath.Path != "" {

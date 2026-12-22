@@ -17,8 +17,6 @@ const (
 	dirPermission  = 0o755
 )
 
-// Main runs the go-archtest tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("go-archtest", flag.ExitOnError)
 	config := flags.String("config", "", "Path to architecture.yml")
@@ -143,8 +141,6 @@ func parseGoImports(filePath string) (_ []archtest.Import, err error) {
 	return imports, nil
 }
 
-// cleanCommentLine advances the block-comment state and strips comments,
-// returning the code left on the line and whether the caller should skip it.
 func cleanCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	if *inBlockComment {
 		idx := strings.Index(trimmed, "*/")
@@ -171,8 +167,6 @@ func cleanCommentLine(trimmed string, inBlockComment *bool) (string, bool) {
 	return trimmed, false
 }
 
-// appendGoImportLine records any import on the line and returns whether the
-// parser is inside an `import (` block after it.
 func appendGoImportLine(trimmed string, lineNum int, inBlock bool, imports *[]archtest.Import) bool {
 	if inBlock {
 		if trimmed == ")" {

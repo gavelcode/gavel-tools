@@ -20,15 +20,9 @@ const (
 	dirPermission  = 0o755
 	configFileName = ".golangci.yml"
 
-	// DriverLauncherName is the name the wrapper gives the symlink to its own
-	// binary that it hands golangci-lint as GOPACKAGESDRIVER. The multi-call
-	// binary recognises that argv[0] and runs the packages driver.
 	DriverLauncherName = "gavel-packagesdriver"
 )
 
-// Main runs the golangci tool with args (the tool name already stripped) and
-// returns the process exit code. With --persistent_worker it serves Bazel's
-// JSON worker protocol instead of running once.
 func Main(arguments []string) int {
 	if slices.Contains(arguments, workerFlag) {
 		return runWorker()
@@ -85,9 +79,6 @@ func parseOptions(arguments []string, handling flag.ErrorHandling, usageOutput i
 	return lintOpts, nil
 }
 
-// expandParamFile replaces a lone @file argument by the file's lines, one
-// argument per line (Bazel's "multiline" param file format). Relative paths
-// resolve against baseDir, or the working directory when baseDir is empty.
 func expandParamFile(arguments []string, baseDir string) ([]string, error) {
 	if len(arguments) != 1 || !strings.HasPrefix(arguments[0], "@") {
 		return arguments, nil
@@ -107,17 +98,12 @@ func expandParamFile(arguments []string, baseDir string) ([]string, error) {
 	return strings.Split(trimmed, "\n"), nil
 }
 
-// cacheDirs separates the lint cache from the other scratch locations so the
-// worker can pick a lint cache per request.
 type cacheDirs struct {
 	home    string
 	goCache string
 	lint    string
 }
 
-// environment is everything that differs between a one-shot run and a worker
-// request: where golangci-lint runs, how exec-root-relative paths resolve, and
-// where its output goes.
 type environment struct {
 	ctx       context.Context
 	caches    cacheDirs
@@ -147,8 +133,6 @@ func runOnce(lintOpts lintOptions) (err error) {
 	})
 }
 
-// ambientConfigArg keeps the one-shot behaviour: use .golangci.yml when the
-// working directory has one, else let golangci-lint search by itself.
 func ambientConfigArg() string {
 	if _, err := os.Stat(configFileName); err == nil {
 		return "--config=" + configFileName
@@ -196,8 +180,6 @@ func lint(lintOpts lintOptions, runEnv environment) error {
 	return sarif.MarkSuccessful(outputPath)
 }
 
-// absoluteIn anchors a relative path at baseDir, or at the working directory when
-// baseDir is empty. Empty paths stay empty: they mean "not provided".
 func absoluteIn(baseDir, target string) string {
 	if target == "" || filepath.IsAbs(target) {
 		return target
@@ -208,7 +190,6 @@ func absoluteIn(baseDir, target string) string {
 	return filepath.Join(baseDir, target)
 }
 
-// resolveBinary keeps an explicit golangci-lint path, otherwise looks it up in PATH.
 func resolveBinary(binary string) (string, error) {
 	if binary != "" {
 		return binary, nil
@@ -220,7 +201,6 @@ func resolveBinary(binary string) (string, error) {
 	return found, nil
 }
 
-// orSelfLauncher keeps an explicit driver, otherwise makes this binary its own.
 func orSelfLauncher(driver, cacheDir string) (string, error) {
 	if driver != "" {
 		return driver, nil
@@ -232,9 +212,6 @@ func orSelfLauncher(driver, cacheDir string) (string, error) {
 	return launcher, nil
 }
 
-// linkSelfAs symlinks this executable as dir/name and returns the link. A
-// GOPACKAGESDRIVER must be a plain executable path, so the multi-call binary
-// serves as its own driver by being invoked under a different argv[0].
 func linkSelfAs(directory, launcherName string) (string, error) {
 	executable, err := os.Executable()
 	if err != nil {
@@ -267,11 +244,6 @@ func buildLintArgs(packageDir, outputPath string, skipTests bool, configArg stri
 	return arguments
 }
 
-// driverEnv builds golangci-lint's environment for hermetic, sandboxed
-// analysis: the static packages driver supplies the whole build graph from the
-// manifest, so the network is off and the only Go toolchain is the pinned SDK
-// behind GOROOT. golangci-lint inherits these and forwards them to the driver
-// subprocess it spawns.
 func driverEnv(caches cacheDirs, tools toolPaths) []string {
 	environment := []string{
 		"PATH=" + binPath(tools.goBinary),
@@ -298,8 +270,6 @@ func driverEnv(caches cacheDirs, tools toolPaths) []string {
 	return environment
 }
 
-// toolPaths are the absolute locations golangci-lint and the driver are told
-// about; they must not depend on the directory golangci-lint runs in.
 type toolPaths struct {
 	driver    string
 	manifest  string
@@ -307,9 +277,6 @@ type toolPaths struct {
 	stdlibDir string
 }
 
-// binPath puts the SDK's bin directory first so golangci-lint's auxiliary
-// `go env` calls (gci formatter, gomod salt) resolve the pinned toolchain
-// rather than failing on an empty PATH.
 func binPath(goBinary string) string {
 	system := "/usr/bin:/bin"
 	if goBinary == "" {
@@ -318,7 +285,6 @@ func binPath(goBinary string) string {
 	return filepath.Dir(absOrSelf(goBinary)) + ":" + system
 }
 
-// goRoot derives GOROOT from the SDK go binary at <root>/bin/go.
 func goRoot(goBinary string) string {
 	return filepath.Dir(filepath.Dir(absOrSelf(goBinary)))
 }

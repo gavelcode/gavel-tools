@@ -68,7 +68,18 @@ match the [catalog](../lint/catalog.yaml), and that every module shares one vers
   binaries and carry no rules_go; a source checkout used directly still resolves it.
 - The root declares the language modules as dev-only dependencies with
   `local_path_override`, only so in-repo tests can read them (the graph is cyclic by
-  design); consumers ignore them.
+  design); consumers ignore them. The same override in each language module only takes
+  effect when that module is the root, in development and CI.
+- **What a consumer loads never loads a dev dependency.** In a release rules_go and
+  gazelle are out of the consumer's graph, so a `BUILD.bazel` that loads them fails
+  there, and every label of its package with it: 0.4.0 shipped that in `//lint` and made
+  `catalog.yaml` unusable. That is why gazelle lives in `//dev`, and why
+  `lint/catalogtest/packages_test.go` lists the consumer-facing packages one by one: a new
+  one has to be added there.
+- **`defs.bzl` binds each aspect to a new name** instead of only loading it: a symbol that
+  comes from `load()` is not exported, so `defs.bzl%<aspect>` would not find it.
+- **Each `lint/aspects/BUILD.bazel` loads its `defs.bzl`**, so building the package
+  evaluates every aspect definition and fails if one is broken.
 
 ## Tool-binary ownership
 

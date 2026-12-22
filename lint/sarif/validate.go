@@ -6,7 +6,6 @@ import (
 	"strings"
 )
 
-// bridgeDocument is the subset of SARIF the bridge contract constrains.
 type bridgeDocument struct {
 	Runs []bridgeRun `json:"runs"`
 }
@@ -48,11 +47,6 @@ type bridgeInvocation struct {
 	} `json:"toolExecutionNotifications"`
 }
 
-// ValidateBridge checks data against the bridge SARIF contract documented in
-// docs/bridge.md and returns one human-readable problem per violation (empty
-// when the document conforms). It is deliberately stricter than gavel's
-// ingestion parser, which tolerates missing locations; a bridge author should
-// not rely on that tolerance.
 func ValidateBridge(data []byte) []string {
 	var document bridgeDocument
 	if err := json.Unmarshal(data, &document); err != nil {
@@ -118,8 +112,6 @@ func validateResult(result bridgeResult) []string {
 	return problems
 }
 
-// validateInvocation returns the problem with a failed invocation that does not
-// say why it failed, or "" when the invocation is acceptable.
 func validateInvocation(invocation bridgeInvocation) string {
 	if invocation.ExecutionSuccessful {
 		return ""

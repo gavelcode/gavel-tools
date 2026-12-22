@@ -299,8 +299,6 @@ func TestLoadPackages_FiltersBuildTagsOfNonStandardPackages(t *testing.T) {
 	assert.Equal(t, []string{kept}, pkgs[0].CompiledGoFiles)
 }
 
-// writeFakeGo installs an executable GOROOT/bin/go that prints output and exits
-// with exitCode, standing in for the SDK the driver asks for its build context.
 func writeFakeGo(t *testing.T, output string, exitCode int) string {
 	t.Helper()
 	goRoot := t.TempDir()
@@ -383,7 +381,6 @@ func TestFilterBuildTags_KeepsCgoProcessedFiles(t *testing.T) {
 	assert.Equal(t, []string{"/x/_cgo_gotypes.go", "/x/foo.cgo1.go"}, got)
 }
 
-// captureStdout runs fn with os.Stdout redirected and returns what it wrote.
 func captureStdout(t *testing.T, fn func()) string {
 	t.Helper()
 	reader, writer, err := os.Pipe()

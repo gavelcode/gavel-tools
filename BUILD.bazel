@@ -1,6 +1,4 @@
 # gazelle:prefix github.com/gavelcode/gavel-tools
-# The gazelle target lives in //dev: it is a dev dependency, and this package is
-# loaded by every consumer (aspects reference //:go.mod).
 
 exports_files(
     [

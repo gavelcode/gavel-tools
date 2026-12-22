@@ -50,7 +50,6 @@ def _dep_crate_flags(ctx):
     seen = {}
     for attr_name in ["deps", "proc_macro_deps"]:
         for dep in getattr(ctx.rule.attr, attr_name, []):
-            # A dep the aspect did not visit (e.g. through an alias) has no provider.
             if GavelRustCrateInfo not in dep:
                 continue
             info = dep[GavelRustCrateInfo]
@@ -63,7 +62,6 @@ def _dep_crate_flags(ctx):
 def _rust_archtest_aspect_impl(_target, ctx):
     transitive = _collect_dep_submissions(ctx)
     if ctx.label.workspace_name:
-        # Third-party crates stay unresolved (ignored) in dependents.
         return [_empty_output_groups(transitive), GavelRustCrateInfo(crate_name = "", package = "")]
 
     crate_info = GavelRustCrateInfo(crate_name = _crate_name(ctx), package = ctx.label.package)

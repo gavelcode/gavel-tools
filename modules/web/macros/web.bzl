@@ -135,9 +135,6 @@ def web_project(
         data = ts_srcs + config_srcs + runtime + types + lint,
     )
 
-    # Lintable unit for the hermetic gavel ESLint aspect: carries the sources,
-    # the flat config and the plugins on JsInfo so the aspect can harvest them
-    # as declared, sandboxed inputs (the aspect — not this macro — emits SARIF).
     js_library(
         name = name + ".lint_srcs",
         srcs = ts_srcs + config_srcs,

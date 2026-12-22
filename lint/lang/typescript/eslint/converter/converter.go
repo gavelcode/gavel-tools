@@ -1,9 +1,3 @@
-// Package converter turns ESLint's built-in JSON report into SARIF 2.1.0.
-//
-// ESLint's npm SARIF formatter does not materialize in a Bazel sandbox (its
-// package is not on the resolution path of the action), so the hermetic aspect
-// runs `eslint --format json` — a built-in formatter needing no extra package —
-// and converts the result here, the same shape gavel uses for Rust's Clippy.
 package converter
 
 import (
@@ -20,7 +14,6 @@ const (
 	fallbackRuleID = "eslint"
 )
 
-// Convert reads `eslint --format json` output and returns SARIF 2.1.0.
 func Convert(input []byte) ([]byte, error) {
 	var files []eslintFile
 	if err := json.Unmarshal(input, &files); err != nil {

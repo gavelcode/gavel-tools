@@ -96,8 +96,6 @@ const (
 	dirPermission  = 0o755
 )
 
-// Main runs the spotbugs tool with args (the tool name already stripped) and
-// returns the process exit code.
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("spotbugs", flag.ExitOnError)
 	spotbugs := flags.String("spotbugs", "", "Path to the pinned SpotBugs executable")
@@ -200,8 +198,6 @@ func toSARIF(bugReport bugCollection) sarifLog {
 	}
 }
 
-// failedSARIF reports that SpotBugs could not produce trustworthy results,
-// carrying the concrete reason so a consumer can fix the environment.
 func failedSARIF(reason string) sarifLog {
 	return sarifLog{
 		Version: "2.1.0",
