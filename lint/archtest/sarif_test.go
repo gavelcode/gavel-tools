@@ -113,12 +113,14 @@ func TestWriteSARIF(t *testing.T) {
 
 func TestWriteSARIFResultStructure(t *testing.T) {
 	violation := archtest.Violation{
-		RuleName:   "no-infra",
-		SourceFile: "internal/domain/order.go",
-		SourceLine: 42,
-		SourcePkg:  "domain",
-		TargetPkg:  "infrastructure",
-		Message:    "domain imports infrastructure",
+		RuleName:    "no-infra",
+		SourceFile:  "internal/domain/order.go",
+		SourceLine:  42,
+		SourcePkg:   "internal/domain",
+		TargetPkg:   "internal/infrastructure/db",
+		SourceLayer: "domain",
+		TargetLayer: "infrastructure",
+		Message:     "domain imports infrastructure",
 	}
 
 	outPath := filepath.Join(t.TempDir(), "result.sarif")
@@ -136,8 +138,31 @@ func TestWriteSARIFResultStructure(t *testing.T) {
 	assert.Equal(t, "domain imports infrastructure", result.Message.Text)
 	assert.Equal(t, "internal/domain/order.go", result.Locations[0].PhysicalLocation.ArtifactLocation.URI)
 	assert.Equal(t, 42, result.Locations[0].PhysicalLocation.Region.StartLine)
-	assert.Equal(t, "domain", result.Properties.SourcePkg)
-	assert.Equal(t, "infrastructure", result.Properties.TargetPkg)
+	assert.Equal(t, "internal/domain", result.Properties.SourcePkg)
+	assert.Equal(t, "internal/infrastructure/db", result.Properties.TargetPkg)
+	assert.Equal(t, "domain", result.Properties.SourceLayer)
+	assert.Equal(t, "infrastructure", result.Properties.TargetLayer)
+}
+
+func TestWriteSARIFFingerprintIsPinned(t *testing.T) {
+	violation := archtest.Violation{
+		RuleName:    "rule-1",
+		SourceFile:  "file.go",
+		SourceLine:  1,
+		SourcePkg:   ".",
+		TargetPkg:   "internal/infrastructure/db",
+		SourceLayer: "domain",
+		TargetLayer: "infrastructure",
+		Message:     "msg",
+	}
+	outPath := filepath.Join(t.TempDir(), "pinned.sarif")
+	require.NoError(t, writeSARIF(outPath, "archtest", []archtest.Violation{violation}))
+
+	data, err := os.ReadFile(outPath)
+	require.NoError(t, err)
+
+	doc := unmarshalSARIFDoc(t, data)
+	assert.Equal(t, "599ea129f046cb303bd096408f789959", doc.Runs[0].Results[0].Fingerprints["gavel/v1"])
 }
 
 func TestWriteSARIFFingerprintIsDeterministic(t *testing.T) {
@@ -172,20 +197,20 @@ func TestWriteSARIFFingerprintIsDeterministic(t *testing.T) {
 
 func TestWriteSARIFFingerprintDiffersForDifferentViolations(t *testing.T) {
 	firstViolation := archtest.Violation{
-		RuleName:   "rule-1",
-		SourceFile: "a.go",
-		SourceLine: 1,
-		SourcePkg:  "pkg-a",
-		TargetPkg:  "pkg-b",
-		Message:    "msg1",
+		RuleName:    "rule-1",
+		SourceFile:  "a.go",
+		SourceLine:  1,
+		SourcePkg:   "pkg-a",
+		TargetLayer: "layer-b",
+		Message:     "msg1",
 	}
 	secondViolation := archtest.Violation{
-		RuleName:   "rule-1",
-		SourceFile: "a.go",
-		SourceLine: 1,
-		SourcePkg:  "pkg-a",
-		TargetPkg:  "pkg-c",
-		Message:    "msg2",
+		RuleName:    "rule-1",
+		SourceFile:  "a.go",
+		SourceLine:  1,
+		SourcePkg:   "pkg-a",
+		TargetLayer: "layer-c",
+		Message:     "msg2",
 	}
 
 	outPath := filepath.Join(t.TempDir(), "diff.sarif")
@@ -280,8 +305,10 @@ type testSARIFRegion struct {
 }
 
 type testSARIFProperties struct {
-	SourcePkg string `json:"sourcePkg"`
-	TargetPkg string `json:"targetPkg"`
+	SourcePkg   string `json:"sourcePkg"`
+	TargetPkg   string `json:"targetPkg"`
+	SourceLayer string `json:"sourceLayer"`
+	TargetLayer string `json:"targetLayer"`
 }
 
 func unmarshalSARIFDoc(t *testing.T, data []byte) testSARIFDoc {
