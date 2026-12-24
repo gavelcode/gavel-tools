@@ -19,7 +19,7 @@ type Violation struct {
 	Message    string
 }
 
-func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule, modulePrefix string) []Violation {
+func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule, modulePrefix string) ([]Violation, error) {
 	if modulePrefix != "" {
 		stripped := make([]Import, 0, len(imports))
 		prefix := modulePrefix + "/"
@@ -35,15 +35,18 @@ func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers
 	return Evaluate(sourceFile, sourceLayer, imports, layers, rules)
 }
 
-func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule) []Violation {
+func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule) ([]Violation, error) {
 	applicableRules := filterRulesForLayer(sourceLayer, rules)
 	if len(applicableRules) == 0 {
-		return nil
+		return nil, nil
 	}
 
 	var violations []Violation
 	for _, importEntry := range imports {
-		targetLayer := MatchLayer(importEntry.Path, layers)
+		targetLayer, err := ResolveLayer(importEntry.Path, layers, rules)
+		if err != nil {
+			return nil, fmt.Errorf("resolve layer of import %s at line %d: %w", importEntry.Path, importEntry.Line, err)
+		}
 		if targetLayer == "" || targetLayer == sourceLayer {
 			continue
 		}
@@ -62,7 +65,7 @@ func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[strin
 		}
 	}
 
-	return violations
+	return violations, nil
 }
 
 func filterRulesForLayer(layer string, rules []Rule) []Rule {

@@ -156,8 +156,14 @@ Layer patterns in `.gavel/architecture.yml` are matched against the package or
 directory path of the file under analysis and of each import.
 
 - **Most specific wins.** When patterns of several layers match the same path, the
-  one with the most literal (non-`**`, non-`...`) segments wins; equal specificity
-  goes to the lexically smallest layer name. The result never depends on map order.
+  one with the most literal (non-`**`, non-`...`) segments wins. The result never
+  depends on map order.
+- **A tie is an error, not a coin toss.** When two layers claim a path with the same
+  highest specificity, the file (or the import) is reported as one archtest could not
+  analyse, in every language: the invocation fails and its message names the path, the
+  layers and their patterns. Make one pattern more specific. A tie between layers that
+  no rule names as a source or a denied target is harmless and is not reported. One
+  layer matching through several patterns is not a tie. See `lint/archtest/layer.go`.
 - **Java matches in package space.** Both the importing file's directory and each
   import are reduced to the package path (`com/acme/users/domain`), so cross-module
   imports in multi-module layouts (one `src/main/java` per module) are checked.
@@ -165,7 +171,7 @@ directory path of the file under analysis and of each import.
   patterns carrying a `<module>/src/main/java/` or `<module>/src/test/java/`
   prefix are still accepted: the prefix is stripped before matching. Because
   prefixes collapse, legacy patterns from different modules can now overlap and
-  are then resolved by the specificity rule above.
+  are then resolved by the specificity rule above (a tie is an error).
 - **Module-only Java patterns are rejected.** A pattern that is just a module
   source root (e.g. `core/app/src/main/java/...`) selects no package, so the run
   fails with an error naming the layer and pattern instead of passing silently.

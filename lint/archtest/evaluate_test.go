@@ -109,8 +109,9 @@ func TestEvaluate(t *testing.T) {
 
 	for _, testCase := range tests {
 		t.Run(testCase.name, func(t *testing.T) {
-			violations := archtest.Evaluate(testCase.sourceFile, testCase.sourceLayer, testCase.imports, layers, rules)
+			violations, err := archtest.Evaluate(testCase.sourceFile, testCase.sourceLayer, testCase.imports, layers, rules)
 
+			require.NoError(t, err)
 			require.Len(t, violations, testCase.wantViolations)
 
 			if testCase.wantViolations > 0 && testCase.wantRuleName != "" {
@@ -135,7 +136,7 @@ func TestEvaluateStripsModulePrefix(t *testing.T) {
 		{Path: "github.com/usegavel/gavel/core/domain/project/model", Line: 5},
 	}
 
-	violations := archtest.EvaluateWithModule(
+	violations, err := archtest.EvaluateWithModule(
 		"core/userinterface/api/v1/server/casefile/handler.go",
 		"userinterface",
 		imports,
@@ -143,6 +144,8 @@ func TestEvaluateStripsModulePrefix(t *testing.T) {
 		rules,
 		"github.com/usegavel/gavel",
 	)
+
+	require.NoError(t, err)
 
 	require.Len(t, violations, 1)
 	assert.Equal(t, "ui-no-domain", violations[0].RuleName)
@@ -161,7 +164,7 @@ func TestEvaluateWithModuleIgnoresExternalImports(t *testing.T) {
 		{Path: "fmt", Line: 1},
 	}
 
-	violations := archtest.EvaluateWithModule(
+	violations, err := archtest.EvaluateWithModule(
 		"core/domain/model.go",
 		"domain",
 		imports,
@@ -169,6 +172,8 @@ func TestEvaluateWithModuleIgnoresExternalImports(t *testing.T) {
 		rules,
 		"github.com/usegavel/gavel",
 	)
+
+	require.NoError(t, err)
 
 	assert.Empty(t, violations)
 }
@@ -187,8 +192,9 @@ func TestEvaluateViolationFields(t *testing.T) {
 		{Path: "internal/application/service.go", Line: 10},
 	}
 
-	violations := archtest.Evaluate("internal/domain/model.go", "domain", imports, layers, rules)
+	violations, err := archtest.Evaluate("internal/domain/model.go", "domain", imports, layers, rules)
 
+	require.NoError(t, err)
 	require.Len(t, violations, 1)
 	violation := violations[0]
 	assert.Equal(t, "no-app", violation.RuleName)
@@ -197,4 +203,45 @@ func TestEvaluateViolationFields(t *testing.T) {
 	assert.Equal(t, "domain", violation.SourcePkg)
 	assert.Equal(t, "application", violation.TargetPkg)
 	assert.Contains(t, violation.Message, "denied")
+}
+
+func TestEvaluateFailsOnAnImportClaimedEquallyByTwoLayers(t *testing.T) {
+	layers := map[string][]string{
+		"contexts":       {"core/casefile/..."},
+		"domain":         {"core/**/domain/..."},
+		"infrastructure": {"core/**/infrastructure/..."},
+	}
+	rules := []archtest.Rule{{Name: "domain-imports-nothing", Source: "infrastructure", Deny: []string{"domain"}}}
+	imports := []archtest.Import{{Path: "core/casefile/domain/aggregates", Line: 7}}
+
+	violations, err := archtest.Evaluate("core/iam/infrastructure/x.go", "infrastructure", imports, layers, rules)
+
+	require.ErrorIs(t, err, archtest.ErrAmbiguousLayer)
+	assert.Contains(t, err.Error(), "core/casefile/domain/aggregates")
+	assert.Empty(t, violations)
+}
+
+func TestEvaluateWithModuleFailsOnAnAmbiguousImportToo(t *testing.T) {
+	layers := map[string][]string{
+		"contexts":       {"core/casefile/..."},
+		"domain":         {"core/**/domain/..."},
+		"infrastructure": {"core/**/infrastructure/..."},
+	}
+	rules := []archtest.Rule{{Name: "domain-imports-nothing", Source: "infrastructure", Deny: []string{"domain"}}}
+	imports := []archtest.Import{{Path: "example.test/app/core/casefile/domain/aggregates", Line: 7}}
+
+	_, err := archtest.EvaluateWithModule("core/iam/infrastructure/x.go", "infrastructure", imports, layers, rules, "example.test/app")
+
+	require.ErrorIs(t, err, archtest.ErrAmbiguousLayer)
+}
+
+func TestEvaluateIgnoresAnAmbiguousImportWhenNoRuleCanTouchIt(t *testing.T) {
+	layers := map[string][]string{"alpha": {"com/acme/..."}, "beta": {"com/acme/..."}, "free": {"free/..."}}
+	rules := []archtest.Rule{{Name: "r", Source: "free", Deny: []string{"free"}}}
+	imports := []archtest.Import{{Path: "com/acme/x", Line: 1}}
+
+	violations, err := archtest.Evaluate("free/x.go", "free", imports, layers, rules)
+
+	require.NoError(t, err)
+	assert.Empty(t, violations)
 }

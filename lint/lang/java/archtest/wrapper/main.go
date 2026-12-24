@@ -85,7 +85,10 @@ func run(configPath, outputPath string, files []string) error {
 
 func evaluateFile(sourceFile string, config archtest.Config) ([]archtest.Violation, error) {
 	layers := packageSpaceLayers(config.Layers)
-	layer := archtest.MatchLayer(packagePath(filepath.Dir(sourceFile)), layers)
+	layer, err := archtest.ResolveLayer(packagePath(filepath.Dir(sourceFile)), layers, config.Rules)
+	if err != nil {
+		return nil, err
+	}
 	if layer == "" {
 		return nil, nil
 	}
@@ -95,7 +98,7 @@ func evaluateFile(sourceFile string, config archtest.Config) ([]archtest.Violati
 		return nil, err
 	}
 
-	return archtest.Evaluate(sourceFile, layer, imports, layers, config.Rules), nil
+	return archtest.Evaluate(sourceFile, layer, imports, layers, config.Rules)
 }
 
 func validateLayers(layers map[string][]string) error {
