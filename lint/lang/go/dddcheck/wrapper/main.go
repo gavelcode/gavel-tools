@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/gavelcode/gavel-tools/lint/dddcheck"
 	"github.com/gavelcode/gavel-tools/lint/lang/go/dddcheck/extractor"
@@ -23,6 +24,7 @@ func Main(arguments []string) int {
 	flags := flag.NewFlagSet("go-dddcheck", flag.ContinueOnError)
 	configPath := flags.String("config", "", "Path to architecture.yml")
 	outputPath := flags.String("out", "", "SARIF output path")
+	modulePrefix := flags.String("module-prefix", "", "Go module path used to make imports relative to the module; falls back to go.mod when empty")
 	if err := flags.Parse(arguments); err != nil {
 		return exitUsage
 	}
@@ -38,20 +40,23 @@ func Main(arguments []string) int {
 		fmt.Fprintln(os.Stderr, "missing Go source files")
 		return exitUsage
 	}
-	if err := run(*configPath, *outputPath, flags.Args()); err != nil {
+	if err := run(*configPath, *outputPath, *modulePrefix, flags.Args()); err != nil {
 		fmt.Fprintf(os.Stderr, "run dddcheck: %v\n", err)
 		return exitFailure
 	}
 	return exitSuccess
 }
 
-func run(configPath, outputPath string, files []string) error {
+func run(configPath, outputPath, modulePrefix string, files []string) error {
 	config, err := dddcheck.LoadConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
+	if modulePrefix == "" {
+		modulePrefix = detectModulePrefix()
+	}
 	sources, failures := readSources(files)
-	extracted, extractionFailures := extractor.Extract(sources)
+	extracted, extractionFailures := extractor.Extract(modulePrefix, sources)
 	for _, failure := range extractionFailures {
 		failures = append(failures, failure.Error())
 	}
@@ -81,4 +86,17 @@ func readSources(files []string) ([]extractor.Source, []string) {
 		sources = append(sources, extractor.Source{Path: inputPath, Content: content})
 	}
 	return sources, failures
+}
+
+func detectModulePrefix() string {
+	data, err := os.ReadFile("go.mod")
+	if err != nil {
+		return ""
+	}
+	for line := range strings.SplitSeq(string(data), "\n") {
+		if mod, ok := strings.CutPrefix(strings.TrimSpace(line), "module "); ok {
+			return strings.TrimSpace(mod)
+		}
+	}
+	return ""
 }
