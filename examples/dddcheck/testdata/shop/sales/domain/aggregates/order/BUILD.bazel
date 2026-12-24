@@ -1,0 +1,11 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "order",
+    srcs = ["order.go"],
+    importpath = "example.test/examples/dddcheck/testdata/shop/sales/domain/aggregates/order",
+    visibility = [
+        "//examples/dddcheck:__pkg__",
+        "//examples/dddcheck/testdata/shop:__subpackages__",
+    ],
+)

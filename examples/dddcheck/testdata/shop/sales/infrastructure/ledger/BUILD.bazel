@@ -1,0 +1,15 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "ledger",
+    srcs = ["ledger.go"],
+    importpath = "example.test/examples/dddcheck/testdata/shop/sales/infrastructure/ledger",
+    visibility = [
+        "//examples/dddcheck:__pkg__",
+        "//examples/dddcheck/testdata/shop:__subpackages__",
+    ],
+    deps = [
+        "//examples/dddcheck/testdata/shop/billing/application/quote",
+        "//examples/dddcheck/testdata/shop/billing/domain/aggregates/invoice",
+    ],
+)
