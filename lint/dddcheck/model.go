@@ -30,13 +30,14 @@ type Type struct {
 }
 
 type Field struct {
-	Name                string  `json:"name"`
-	Line                int     `json:"line"`
-	Public              bool    `json:"public,omitempty"`
-	SerialisationMarker bool    `json:"serialisation_marker,omitempty"`
-	RawText             bool    `json:"raw_text,omitempty"`
-	Collection          bool    `json:"collection,omitempty"`
-	Type                TypeRef `json:"type,omitzero"`
+	Name                string    `json:"name"`
+	Line                int       `json:"line"`
+	Public              bool      `json:"public,omitempty"`
+	SerialisationMarker bool      `json:"serialisation_marker,omitempty"`
+	RawText             bool      `json:"raw_text,omitempty"`
+	Collection          bool      `json:"collection,omitempty"`
+	Type                TypeRef   `json:"type,omitzero"`
+	Reaches             []TypeRef `json:"reaches,omitempty"`
 }
 
 type Callable struct {

@@ -43,6 +43,7 @@ func buildFields(structure *ast.StructType, current unit) []dddcheck.Field {
 			RawText:             isRawText(entry.Type),
 			Collection:          isCollectionExpression(entry.Type, current.facts().collections),
 			Type:                resolveType(entry.Type, current.aliases, current.directory),
+			Reaches:             reachedTypes(entry.Type, current.aliases, current.directory),
 		}
 		if len(entry.Names) == 0 {
 			embedded := shared

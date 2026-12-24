@@ -1,6 +1,10 @@
 package dddcheck
 
-import "strings"
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
 
 func identityName(name string) bool {
 	if name == "id" || name == "ids" {
@@ -15,22 +19,81 @@ func identityName(name string) bool {
 }
 
 func checkRawIdentity(checking checkContext, source File) []Finding {
-	if !matchesAny(directoryOf(source.Path), checking.config.Application) {
-		return nil
-	}
+	directory := directoryOf(source.Path)
 	var findings []Finding
 	for _, declared := range source.Types {
-		if declared.Kind != KindStruct || !hasAnySuffix(declared.Name, checking.config.Messages) {
+		message, reached := checking.messageOf[typeKey{directory: directory, name: declared.Name}]
+		if !reached {
 			continue
+		}
+		advice := "carry the typed identifier, parsed when the message is built"
+		if message != declared.Name {
+			advice = "carry the typed identifier in " + message + ", parsed when the message is built"
 		}
 		for _, field := range declared.Fields {
 			if field.RawText && identityName(field.Name) {
-				findings = append(findings, finding(RuleRawIdentity, source, field.Line, declared.Name+"."+field.Name,
-					"carry the typed identifier, parsed when the message is built"))
+				findings = append(findings, finding(RuleRawIdentity, source, field.Line, declared.Name+"."+field.Name, advice))
 			}
 		}
 	}
 	return findings
+}
+
+func indexMessageReach(config Config, files []File) map[typeKey]string {
+	structs, messages := indexApplicationStructs(config, files)
+	slices.SortFunc(messages, func(left, right typeKey) int {
+		return cmp.Or(cmp.Compare(left.name, right.name), cmp.Compare(left.directory, right.directory))
+	})
+	reach := map[typeKey]string{}
+	for _, message := range messages {
+		reach[message] = message.name
+	}
+	for _, message := range messages {
+		walkReached(structs, message, reach)
+	}
+	return reach
+}
+
+func indexApplicationStructs(config Config, files []File) (map[typeKey]Type, []typeKey) {
+	structs := map[typeKey]Type{}
+	var messages []typeKey
+	for _, source := range files {
+		directory := directoryOf(source.Path)
+		if !matchesAny(directory, config.Application) {
+			continue
+		}
+		for _, declared := range source.Types {
+			if declared.Kind != KindStruct {
+				continue
+			}
+			key := typeKey{directory: directory, name: declared.Name}
+			structs[key] = declared
+			if hasAnySuffix(declared.Name, config.Messages) {
+				messages = append(messages, key)
+			}
+		}
+	}
+	return structs, messages
+}
+
+func walkReached(structs map[typeKey]Type, message typeKey, reach map[typeKey]string) {
+	pending := []typeKey{message}
+	for len(pending) > 0 {
+		current := pending[0]
+		pending = pending[1:]
+		for _, field := range structs[current].Fields {
+			for _, target := range field.Reaches {
+				reached := typeKey{directory: target.Directory, name: target.Name}
+				if _, declared := structs[reached]; !declared || target.Directory != message.directory {
+					continue
+				}
+				if _, seen := reach[reached]; !seen {
+					reach[reached] = message.name
+					pending = append(pending, reached)
+				}
+			}
+		}
+	}
 }
 
 func checkQueryLoads(checking checkContext, source File) []Finding {

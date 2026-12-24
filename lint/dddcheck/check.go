@@ -131,10 +131,11 @@ func finding(ruleID string, source File, line int, symbol, message string) Findi
 }
 
 type checkContext struct {
-	config   Config
-	types    typeIndex
-	packages map[string]messageKinds
-	owners   map[string]string
+	config    Config
+	types     typeIndex
+	packages  map[string]messageKinds
+	owners    map[string]string
+	messageOf map[typeKey]string
 }
 
 type messageKinds struct {
@@ -144,10 +145,11 @@ type messageKinds struct {
 
 func newCheckContext(config Config, files []File) checkContext {
 	return checkContext{
-		config:   config,
-		types:    indexTypes(config, files),
-		packages: indexMessages(config, files),
-		owners:   config.tableOwners(),
+		config:    config,
+		types:     indexTypes(config, files),
+		packages:  indexMessages(config, files),
+		owners:    config.tableOwners(),
+		messageOf: indexMessageReach(config, files),
 	}
 }
 
