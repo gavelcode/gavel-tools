@@ -158,6 +158,11 @@ the `aggregates`, `valueobjects` or `services` roles. The keys are in
 `lint/dddcheck/config.go`, the rules in `rules_application.go`, `rules_contexts.go`,
 `rules_aggregates.go` and `rules_services.go`. Three choices the code cannot say:
 
+- **D10 follows a message into its package, no further.** A raw identifier in a
+  struct a command or query reaches (through fields, slices, arrays, maps and
+  pointers) is reported on that field, once; structs no message reaches keep text,
+  and types of other packages are not followed because the wrapper reads one
+  package at a time.
 - **Facts, not verdicts.** The model an extractor fills holds imports (relative to
   the module, so the Go wrapper takes `--module-prefix` or reads `go.mod`), the
   tables named in string literals, what a method assigns and returns, and the types

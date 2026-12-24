@@ -109,9 +109,10 @@ func shopFindings(t *testing.T, name string) []finding {
 	return findings(t, data)
 }
 
-func TestARawIdentityInACommandIsReported(t *testing.T) {
+func TestARawIdentityInACommandAndInTheStructItReachesIsReportedButNotInAView(t *testing.T) {
 	assert.Equal(t, []finding{
 		{Rule: "D10-raw-identity", URI: shop + "sales/application/place/command.go", Line: 4},
+		{Rule: "D10-raw-identity", URI: shop + "sales/application/place/command.go", Line: 10},
 	}, shopFindings(t, "sales_application_place_place"))
 }
 

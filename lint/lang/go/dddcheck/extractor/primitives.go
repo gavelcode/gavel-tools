@@ -111,3 +111,40 @@ func qualifiedType(selector *ast.SelectorExpr, aliases map[string]string) dddche
 	}
 	return dddcheck.TypeRef{Directory: importPath, Name: selector.Sel.Name}
 }
+
+func wrappedType(expression ast.Expr) (ast.Expr, bool) {
+	switch typed := expression.(type) {
+	case *ast.StarExpr:
+		return typed.X, true
+	case *ast.ParenExpr:
+		return typed.X, true
+	case *ast.ArrayType:
+		return typed.Elt, true
+	case *ast.Ellipsis:
+		return typed.Elt, true
+	}
+	return nil, false
+}
+
+func reachedTypes(expression ast.Expr, aliases map[string]string, directory string) []dddcheck.TypeRef {
+	if inner, wrapped := wrappedType(expression); wrapped {
+		return reachedTypes(inner, aliases, directory)
+	}
+	switch typed := expression.(type) {
+	case *ast.Ident, *ast.SelectorExpr:
+		if named := resolveType(typed, aliases, directory); named != (dddcheck.TypeRef{}) {
+			return []dddcheck.TypeRef{named}
+		}
+	case *ast.MapType:
+		return append(reachedTypes(typed.Key, aliases, directory), reachedTypes(typed.Value, aliases, directory)...)
+	case *ast.IndexExpr:
+		return append(reachedTypes(typed.X, aliases, directory), reachedTypes(typed.Index, aliases, directory)...)
+	case *ast.IndexListExpr:
+		reached := reachedTypes(typed.X, aliases, directory)
+		for _, argument := range typed.Indices {
+			reached = append(reached, reachedTypes(argument, aliases, directory)...)
+		}
+		return reached
+	}
+	return nil
+}

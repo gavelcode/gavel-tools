@@ -15,6 +15,9 @@ func busyTree() []dddcheck.File {
 	files := []dddcheck.File{
 		messageFile("Command", rawField("ProjectID"), rawField("OwnerIds")),
 		queryDeclaring("Query"),
+		{Path: openPackage + "/b_query.go", Types: []dddcheck.Type{structType("Query", reaching("Filters", "Filters"))}},
+		{Path: openPackage + "/a_filters.go", Types: []dddcheck.Type{structType("Filters", rawField("ProjectID"), reaching("Inner", "Inner"))}},
+		{Path: openPackage + "/c_inner.go", Types: []dddcheck.Type{structType("Inner", rawField("OwnerIds"))}},
 		importing(queryPackage+"handler.go", "core/casefile/domain/aggregates/casefile", "core/casefile/domain/repositories"),
 		importing("core/casefile/application/open/handler.go", "core/iam/domain/aggregates/user", "core/iam/domain/aggregates/role"),
 		importing("core/platform/http/router.go", "core/iam/application/getuser", "core/casefile/application/open"),
@@ -39,6 +42,7 @@ func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
 	files := busyTree()
 	expected := rendered(contextConfig(), files)
 	require.Contains(t, string(expected), "D14-foreign-table")
+	require.Contains(t, string(expected), "Inner.OwnerIds")
 
 	for seed := range int64(25) {
 		shuffled := append([]dddcheck.File(nil), files...)

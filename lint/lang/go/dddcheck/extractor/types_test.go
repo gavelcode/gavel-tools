@@ -112,3 +112,50 @@ func TestBlankIdentifiersAreNotValues(t *testing.T) {
 
 	assert.Empty(t, file.Values)
 }
+
+func reachesOf(t *testing.T, declaration, name string) []dddcheck.TypeRef {
+	t.Helper()
+	file := extractOne(t, "package model\n\nimport \"example.test/other\"\n\ntype Holder struct {\n\tField "+declaration+"\n}\n")
+	return fieldNamed(t, typeNamed(t, file, "Holder"), name).Reaches
+}
+
+func local(name string) dddcheck.TypeRef {
+	return dddcheck.TypeRef{Directory: "core/domain/model", Name: name}
+}
+
+func TestAFieldReachesTheNamedTypesInsideItsComposites(t *testing.T) {
+	cases := map[string][]dddcheck.TypeRef{
+		"Item":                    {local("Item")},
+		"*Item":                   {local("Item")},
+		"[]Item":                  {local("Item")},
+		"[]*Item":                 {local("Item")},
+		"[3]Item":                 {local("Item")},
+		"[][]Item":                {local("Item")},
+		"map[string]Item":         {local("Item")},
+		"map[Key]Item":            {local("Key"), local("Item")},
+		"map[string][]*Item":      {local("Item")},
+		"Page[Item]":              {local("Page"), local("Item")},
+		"Pair[Left, Right]":       {local("Pair"), local("Left"), local("Right")},
+		"(Item)":                  {local("Item")},
+		"string":                  nil,
+		"[]string":                nil,
+		"map[string]int":          nil,
+		"func(Item) Item":         nil,
+		"chan Item":               nil,
+		"other.Item":              {{Directory: "example.test/other", Name: "Item"}},
+		"[]other.Item":            {{Directory: "example.test/other", Name: "Item"}},
+		"struct{ Inner Item }":    nil,
+		"interface{ Get() Item }": nil,
+	}
+	for declaration, expected := range cases {
+		t.Run(declaration, func(t *testing.T) {
+			assert.Equal(t, expected, reachesOf(t, declaration, "Field"))
+		})
+	}
+}
+
+func TestAnEmbeddedFieldReachesItsType(t *testing.T) {
+	file := extractOne(t, "package model\n\ntype Holder struct {\n\tItem\n}\n")
+
+	assert.Equal(t, []dddcheck.TypeRef{local("Item")}, fieldNamed(t, typeNamed(t, file, "Holder"), "Item").Reaches)
+}

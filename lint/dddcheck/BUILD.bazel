@@ -40,6 +40,7 @@ go_test(
         "functions_test.go",
         "helpers_test.go",
         "model_test.go",
+        "nested_test.go",
         "placement_test.go",
         "sarif_test.go",
         "services_test.go",
