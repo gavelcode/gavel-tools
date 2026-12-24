@@ -23,13 +23,14 @@ type Command struct {
 	Bytes  []int
 	Named  Identity
 	Typed  uuid.UUID
+	Boxed  (string)
 }
 
 type Identity string
 `)
 	declared := typeNamed(t, file, "Command")
 
-	for _, name := range []string{"One", "Many", "Fixed", "Keyed", "Valued", "Opt"} {
+	for _, name := range []string{"One", "Many", "Fixed", "Keyed", "Valued", "Opt", "Boxed"} {
 		assert.True(t, fieldNamed(t, declared, name).RawText, name)
 	}
 	for _, name := range []string{"Count", "Bytes", "Named", "Typed"} {
@@ -47,6 +48,7 @@ type Casefile struct {
 	items   []Item
 	labels  map[string]string
 	aliased Items
+	boxed   ([]Item)
 	fixed   [3]Item
 	single  Item
 	pointer *Items
@@ -55,7 +57,7 @@ type Casefile struct {
 `)
 	declared := typeNamed(t, file, "Casefile")
 
-	for _, name := range []string{"items", "labels", "aliased"} {
+	for _, name := range []string{"items", "labels", "aliased", "boxed"} {
 		assert.True(t, fieldNamed(t, declared, name).Collection, name)
 	}
 	for _, name := range []string{"fixed", "single", "pointer", "chain"} {
@@ -170,6 +172,61 @@ func (c *Casefile) Clear() {
 	assert.Equal(t, dddcheck.AssignedFromOther, methodNamed(t, file, "Clear").Assignments[0].From)
 }
 
+func TestAnAssignmentThroughAnIndexAPointerOrAnInnerFieldIsOfTheFieldItStartsFrom(t *testing.T) {
+	file := extractIn(t, "core/casefile/domain/aggregates/casefile/casefile.go", `package casefile
+
+type Casefile struct {
+	labels map[string]string
+	count  *int
+	total  int
+	inner  Inner
+}
+
+type Inner struct{ name string }
+
+func (c *Casefile) Label(key, value string) { c.labels[key] = value }
+func (c *Casefile) Count(value int)         { *c.count = value }
+func (c *Casefile) Owe()                    { c.total = -1 }
+func (c *Casefile) Flip(value int)          { (c.total) = value }
+func (c *Casefile) Rename(name string)      { c.inner.name = name }
+func (c *Casefile) Negate(value int)        { c.total = -value }
+func (c *Casefile) Two()                    { c.total, c.count = both() }
+func (c *Casefile) Global(value int)        { shared[0] = value }
+func (c *Casefile) Call(value int)          { at().total = value }
+func (c *Casefile) Add(value int)           { c.total += value }
+`)
+
+	want := map[string]dddcheck.Assignment{
+		"Label":  {Field: "labels", Line: 12, From: dddcheck.AssignedFromParameter},
+		"Count":  {Field: "count", Line: 13, From: dddcheck.AssignedFromParameter},
+		"Owe":    {Field: "total", Line: 14, From: dddcheck.AssignedFromConstant},
+		"Flip":   {Field: "total", Line: 15, From: dddcheck.AssignedFromParameter},
+		"Rename": {Field: "inner", Line: 16, From: dddcheck.AssignedFromParameter},
+		"Negate": {Field: "total", Line: 17, From: dddcheck.AssignedFromOther},
+	}
+	for name, assignment := range want {
+		assert.Equal(t, []dddcheck.Assignment{assignment}, methodNamed(t, file, name).Assignments, name)
+	}
+	two := methodNamed(t, file, "Two").Assignments
+	assert.Len(t, two, 2)
+	assert.Equal(t, dddcheck.AssignedFromOther, two[0].From)
+	for _, name := range []string{"Global", "Call", "Add"} {
+		method := methodNamed(t, file, name)
+		assert.Empty(t, method.Assignments, name)
+		assert.Equal(t, 1, method.OtherStatements, name)
+	}
+}
+
+func TestMethodsWithoutABodyRecordNothing(t *testing.T) {
+	file := extractIn(t, "core/casefile/domain/services/rules.go", "package services\n\ntype Rules struct{}\n\nfunc (r *Rules) Assembly(name string)\n")
+
+	method := methodNamed(t, file, "Assembly")
+	assert.Empty(t, method.Assignments)
+	assert.Empty(t, method.ReturnedFields)
+	assert.Empty(t, method.Calls)
+	assert.Zero(t, method.OtherStatements)
+}
+
 func TestMethodsThatCannotMutateTheReceiverRecordNoAssignments(t *testing.T) {
 	file := methodsOf(t, `func (c Casefile) ByValue(name string) {
 	c.name = name
@@ -267,6 +324,31 @@ func Free(repo repositories.Casefiles) {
 	}, methodNamed(t, file, "Decide").Calls)
 	assert.Equal(t, []dddcheck.Call{
 		{Name: "Store", Line: 24, Receiver: dddcheck.TypeRef{Directory: "core/casefile/domain/repositories", Name: "Casefiles"}},
+	}, functionNamed(t, file, "Free").Calls)
+}
+
+func TestCallsThroughPointersParenthesesAndMajorVersionsAreResolved(t *testing.T) {
+	file := extractIn(t, "core/casefile/domain/services/rules.go", `package services
+
+import (
+	_ "example.test/app/core/casefile/domain/effects"
+	. "example.test/app/core/casefile/domain/dotted"
+	"example.test/app/core/casefile/domain/repositories/v2"
+)
+
+func Free(repo *repositories.Casefiles, boxed (repositories.Casefiles)) {
+	(*repo).Save(nil)
+	(boxed).Delete(nil)
+	repo.All()[0].Save(nil)
+	plain()
+}
+`)
+	target := dddcheck.TypeRef{Directory: "core/casefile/domain/repositories/v2", Name: "Casefiles"}
+
+	assert.Equal(t, []dddcheck.Call{
+		{Name: "Save", Line: 10, Receiver: target},
+		{Name: "Delete", Line: 11, Receiver: target},
+		{Name: "All", Line: 12, Receiver: target},
 	}, functionNamed(t, file, "Free").Calls)
 }
 

@@ -42,6 +42,12 @@ func TestTablesNamedFindsTheTablesAStatementTouches(t *testing.T) {
 		"line comment":        {"-- list\nSELECT 1 FROM casefiles", []string{"casefiles"}},
 		"for update skip":     {"SELECT 1 FROM casefiles WHERE id = $1 FOR UPDATE SKIP LOCKED", []string{"casefiles"}},
 		"duplicates collapse": {"SELECT 1 FROM a JOIN a b ON true", []string{"a"}},
+		"block comment":       {"/* the open ones */ SELECT 1 /* from evidences */ FROM casefiles", []string{"casefiles"}},
+		"quoted quote":        {"SELECT 'it''s from evidences' FROM casefiles", []string{"casefiles"}},
+		"open quote":          {"SELECT 1 FROM casefiles WHERE name = 'x", []string{"casefiles"}},
+		"in parentheses":      {"(SELECT 1 FROM casefiles) UNION (SELECT 1 FROM evidences)", []string{"casefiles", "evidences"}},
+		"sum over nested":     {"SELECT SUM((a + b)) FROM casefiles", []string{"casefiles"}},
+		"cte with columns":    {"WITH a(n, m) AS (SELECT 1, 2 FROM t1) SELECT n FROM a", []string{"t1"}},
 		"sorted":              {"SELECT 1 FROM zeta JOIN alpha ON true", []string{"alpha", "zeta"}},
 	}
 	for name, example := range cases {
@@ -68,6 +74,9 @@ func TestTablesNamedIgnoresWhatIsNotATable(t *testing.T) {
 		"placeholder":           "SELECT 1 FROM %s",
 		"positional":            "SELECT 1 FROM $1",
 		"concatenation":         "INSERT INTO ",
+		"open comment":          "/* SELECT 1 FROM casefiles",
+		"comment never closed":  "SELECT 1 /* FROM casefiles",
+		"lateral function":      "SELECT 1 FROM LATERAL jsonb_each($1) AS e",
 		"prose from":            "could not read from the queue",
 		"prose update":          "update the cache before reading",
 		"prose delete":          "Delete from the list of items to remove",
@@ -103,5 +112,7 @@ func TestTablesNamedSkipsNamesDefinedElsewhere(t *testing.T) {
 func TestCommonTableExpressionsNamesTheQueriesOfAWithClause(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, dddcheck.CommonTableExpressions("WITH RECURSIVE a(n) AS (SELECT 1), b AS MATERIALIZED (SELECT 2) SELECT * FROM a, b"))
 	assert.Empty(t, dddcheck.CommonTableExpressions("SELECT CAST(x AS integer) FROM t"))
+	assert.Equal(t, []string{"a"}, dddcheck.CommonTableExpressions("WITH a(n, (m)) AS (SELECT 1) SELECT 1"))
+	assert.Empty(t, dddcheck.CommonTableExpressions("SELECT 1 + 2 AS (3)"))
 	assert.Empty(t, dddcheck.CommonTableExpressions("the value is x AS (not sql)"))
 }
