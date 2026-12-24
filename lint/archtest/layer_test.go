@@ -9,6 +9,17 @@ import (
 	"github.com/gavelcode/gavel-tools/lint/archtest"
 )
 
+func resolved(t *testing.T, path string, layers map[string][]string) string {
+	t.Helper()
+	var rules []archtest.Rule
+	for name := range layers {
+		rules = append(rules, archtest.Rule{Name: name, Source: name, Deny: []string{name}})
+	}
+	layer, err := archtest.ResolveLayer(path, layers, rules)
+	require.NoError(t, err)
+	return layer
+}
+
 func TestMatchLayer(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -148,7 +159,7 @@ func TestMatchLayer(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := archtest.MatchLayer(tt.path, tt.layers)
+			got := resolved(t, tt.path, tt.layers)
 			assert.Equal(t, tt.want, got)
 		})
 	}
@@ -161,20 +172,8 @@ func TestMatchLayer_OverlappingPatternsPickMostSpecificDeterministically(t *test
 	}
 
 	for i := 0; i < 200; i++ {
-		require.Equal(t, "users-domain", archtest.MatchLayer("core/com/acme/users/domain/model", layers), "call %d", i)
-		require.Equal(t, "users", archtest.MatchLayer("core/com/acme/users/infra", layers), "call %d", i)
-	}
-}
-
-func TestMatchLayer_EqualSpecificityPicksLexicallySmallestLayer(t *testing.T) {
-	layers := map[string][]string{
-		"zeta":  {"com/acme/..."},
-		"alpha": {"com/acme/..."},
-		"mid":   {"com/acme/..."},
-	}
-
-	for i := 0; i < 200; i++ {
-		require.Equal(t, "alpha", archtest.MatchLayer("com/acme/x", layers), "call %d", i)
+		require.Equal(t, "users-domain", resolved(t, "core/com/acme/users/domain/model", layers), "call %d", i)
+		require.Equal(t, "users", resolved(t, "core/com/acme/users/infra", layers), "call %d", i)
 	}
 }
 
@@ -185,6 +184,110 @@ func TestMatchLayer_LongerLiteralPatternBeatsWildcardPrefix(t *testing.T) {
 	}
 
 	for i := 0; i < 200; i++ {
-		require.Equal(t, "narrow", archtest.MatchLayer("com/acme/users/domain/model", layers), "call %d", i)
+		require.Equal(t, "narrow", resolved(t, "com/acme/users/domain/model", layers), "call %d", i)
 	}
+}
+
+func domainAndContexts() (map[string][]string, []archtest.Rule) {
+	layers := map[string][]string{
+		"contexts": {"core/casefile/..."},
+		"domain":   {"core/**/domain/..."},
+	}
+	rules := []archtest.Rule{{Name: "domain-imports-nothing", Source: "domain", Deny: []string{"infrastructure"}}}
+	return layers, rules
+}
+
+func TestResolveLayerFailsWhenTwoLayersClaimAPathEqually(t *testing.T) {
+	layers, rules := domainAndContexts()
+
+	layer, err := archtest.ResolveLayer("core/casefile/domain/aggregates", layers, rules)
+
+	require.Error(t, err)
+	assert.Empty(t, layer)
+	require.ErrorIs(t, err, archtest.ErrAmbiguousLayer)
+	var ambiguous *archtest.AmbiguousLayerError
+	require.ErrorAs(t, err, &ambiguous)
+	assert.Equal(t, "core/casefile/domain/aggregates", ambiguous.Path)
+	assert.Equal(t, []archtest.LayerClaim{
+		{Layer: "contexts", Patterns: []string{"core/casefile/..."}},
+		{Layer: "domain", Patterns: []string{"core/**/domain/..."}},
+	}, ambiguous.Claims)
+	assert.Contains(t, err.Error(), "core/casefile/domain/aggregates")
+	assert.Contains(t, err.Error(), "contexts (core/casefile/...)")
+	assert.Contains(t, err.Error(), "domain (core/**/domain/...)")
+	assert.Contains(t, err.Error(), "more specific")
+}
+
+func TestResolveLayerListsEveryLayerOfAThreeWayTieInOrder(t *testing.T) {
+	layers := map[string][]string{
+		"zeta":  {"com/acme/..."},
+		"alpha": {"com/acme/..."},
+		"mid":   {"com/acme/..."},
+	}
+	rules := []archtest.Rule{{Name: "r", Source: "mid", Deny: []string{"alpha"}}}
+
+	for call := 0; call < 100; call++ {
+		_, err := archtest.ResolveLayer("com/acme/x", layers, rules)
+
+		require.EqualError(t, err, `ambiguous layer: path "com/acme/x" is claimed equally by layers alpha (com/acme/...), mid (com/acme/...) and zeta (com/acme/...): one of the patterns must be more specific`)
+	}
+}
+
+func TestResolveLayerIgnoresATieNoRuleCanTouch(t *testing.T) {
+	layers := map[string][]string{
+		"zeta":  {"com/acme/..."},
+		"alpha": {"com/acme/..."},
+	}
+	rules := []archtest.Rule{{Name: "r", Source: "other", Deny: []string{"another"}}}
+
+	for call := 0; call < 100; call++ {
+		layer, err := archtest.ResolveLayer("com/acme/x", layers, rules)
+
+		require.NoError(t, err)
+		require.Equal(t, "alpha", layer)
+	}
+}
+
+func TestResolveLayerFailsWhenOnlyOneOfTheTiedLayersIsADeniedTarget(t *testing.T) {
+	layers := map[string][]string{"alpha": {"com/acme/..."}, "beta": {"com/acme/..."}}
+	rules := []archtest.Rule{{Name: "r", Source: "elsewhere", Deny: []string{"beta"}}}
+
+	_, err := archtest.ResolveLayer("com/acme/x", layers, rules)
+
+	require.ErrorIs(t, err, archtest.ErrAmbiguousLayer)
+}
+
+func TestResolveLayerOneLayerMatchingWithSeveralPatternsIsNotATie(t *testing.T) {
+	layers := map[string][]string{"domain": {"core/**/domain/...", "internal/domain/..."}, "other": {"x/..."}}
+	rules := []archtest.Rule{{Name: "r", Source: "domain", Deny: []string{"other"}}}
+
+	layer, err := archtest.ResolveLayer("internal/domain/model", layers, rules)
+
+	require.NoError(t, err)
+	assert.Equal(t, "domain", layer)
+}
+
+func TestResolveLayerAMoreSpecificPatternIsNotATie(t *testing.T) {
+	layers := map[string][]string{"contexts": {"core/casefile/..."}, "domain": {"core/casefile/domain/..."}}
+	rules := []archtest.Rule{{Name: "r", Source: "domain", Deny: []string{"contexts"}}}
+
+	layer, err := archtest.ResolveLayer("core/casefile/domain/aggregates", layers, rules)
+
+	require.NoError(t, err)
+	assert.Equal(t, "domain", layer)
+}
+
+func TestResolveLayerAPathNoLayerClaimsHasNoLayerAndNoError(t *testing.T) {
+	layers, rules := domainAndContexts()
+
+	layer, err := archtest.ResolveLayer("apps/cli/main", layers, rules)
+
+	require.NoError(t, err)
+	assert.Empty(t, layer)
+}
+
+func TestMatchesTellsWhetherAnyPatternSelectsThePath(t *testing.T) {
+	assert.True(t, archtest.Matches("core/casefile/domain", []string{"x/...", "core/**/domain/..."}))
+	assert.False(t, archtest.Matches("core/casefile/application", []string{"x/...", "core/**/domain/..."}))
+	assert.False(t, archtest.Matches("core/casefile/domain", nil))
 }

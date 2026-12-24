@@ -605,3 +605,22 @@ func TestValidateLayers(t *testing.T) {
 		})
 	}
 }
+
+func TestExecute_AFileWhoseDirectoryTwoLayersClaimEquallyIsAToolFailureNotAPass(t *testing.T) {
+	dir := t.TempDir()
+	config := "layers:\n  contexts:\n    - com/shop/orders/...\n  domain:\n    - com/**/orders/domain/...\nrules:\n  - name: domain-imports-nothing\n    source: domain\n    deny: [contexts]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "arch.yml"), []byte(config), 0o644))
+	source := filepath.FromSlash("src/main/java/com/shop/orders/domain/Order.java")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(source)), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, source), []byte("package com.shop.orders.domain;\n\npublic class Order {}\n"), 0o644))
+	chdir(t, dir)
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--out", out, source})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
+	assert.Contains(t, string(data), "claimed equally by layers contexts (com/shop/orders/...) and domain (com/**/orders/domain/...)")
+}

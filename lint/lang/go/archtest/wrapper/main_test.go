@@ -533,3 +533,70 @@ func TestRun_NoPrefixMissesQualifiedImport(t *testing.T) {
 
 	assert.Equal(t, 0, countViolations(t, outPath))
 }
+
+const tiedLayers = "layers:\n  contexts:\n    - core/casefile/...\n  domain:\n    - core/**/domain/...\n  infrastructure:\n    - core/**/infrastructure/...\nrules:\n  - name: domain-imports-nothing\n    source: domain\n    deny: [infrastructure]\n"
+
+func writeTree(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range files {
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644))
+	}
+	chdir(t, dir)
+	return dir
+}
+
+func readReport(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return string(data)
+}
+
+func TestMain_AFileWhoseDirectoryTwoLayersClaimEquallyIsAToolFailureNotAPass(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"arch.yml":                          tiedLayers,
+		"core/casefile/domain/order.go":     "package domain\n\nimport \"example.test/app/core/casefile/infrastructure/store\"\n\nvar _ = store.X\n",
+		"core/casefile/infrastructure/s.go": "package infrastructure\n",
+	})
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/casefile/domain/order.go"})
+
+	assert.Equal(t, 0, code)
+	report := readReport(t, out)
+	assert.Contains(t, report, `"executionSuccessful": false`)
+	assert.Contains(t, report, "could not analyze core/casefile/domain/order.go")
+	assert.Contains(t, report, "claimed equally by layers contexts (core/casefile/...) and domain (core/**/domain/...)")
+	assert.NotContains(t, report, "domain-imports-nothing")
+}
+
+func TestMain_AnImportTwoLayersClaimEquallyIsAToolFailureNotAPass(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"arch.yml":                tiedLayers,
+		"core/iam/domain/user.go": "package domain\n\nimport \"example.test/app/core/casefile/domain/aggregates\"\n\nvar _ = aggregates.X\n",
+	})
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/iam/domain/user.go"})
+
+	assert.Equal(t, 0, code)
+	report := readReport(t, out)
+	assert.Contains(t, report, `"executionSuccessful": false`)
+	assert.Contains(t, report, "core/casefile/domain/aggregates")
+	assert.Contains(t, report, "claimed equally")
+}
+
+func TestMain_ATieNoRuleCanTouchStillPasses(t *testing.T) {
+	dir := writeTree(t, map[string]string{
+		"arch.yml":       "layers:\n  alpha: [core/...]\n  beta: [core/...]\n  domain: [other/domain/...]\nrules:\n  - name: r\n    source: domain\n    deny: [domain]\n",
+		"core/x/file.go": "package x\n",
+	})
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--out", out, "core/x/file.go"})
+
+	assert.Equal(t, 0, code)
+	assert.Contains(t, readReport(t, out), `"executionSuccessful": true`)
+}

@@ -82,7 +82,10 @@ func run(configPath, outputPath string, files []string, rustResolver resolver) e
 
 func evaluateFile(sourceFile string, config archtest.Config, rustResolver resolver) ([]archtest.Violation, error) {
 	pkgDir := filepath.Dir(sourceFile)
-	layer := archtest.MatchLayer(pkgDir, config.Layers)
+	layer, err := archtest.ResolveLayer(pkgDir, config.Layers, config.Rules)
+	if err != nil {
+		return nil, err
+	}
 	if layer == "" {
 		return nil, nil
 	}
@@ -92,7 +95,7 @@ func evaluateFile(sourceFile string, config archtest.Config, rustResolver resolv
 		return nil, err
 	}
 
-	return archtest.Evaluate(sourceFile, layer, dedupeImports(imports), config.Layers, config.Rules), nil
+	return archtest.Evaluate(sourceFile, layer, dedupeImports(imports), config.Layers, config.Rules)
 }
 
 func dedupeImports(imports []archtest.Import) []archtest.Import {

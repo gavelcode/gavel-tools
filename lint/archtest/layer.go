@@ -1,6 +1,12 @@
 package archtest
 
-import "strings"
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+)
 
 const (
 	recursiveSuffix = "..."
@@ -8,18 +14,93 @@ const (
 	pathSeparator   = "/"
 )
 
-func MatchLayer(path string, layers map[string][]string) string {
-	bestLayer, bestSpecificity := "", -1
-	for layerName, patterns := range layers {
-		specificity := bestMatchSpecificity(path, patterns)
-		if specificity < 0 {
+var ErrAmbiguousLayer = errors.New("ambiguous layer")
+
+type LayerClaim struct {
+	Layer    string
+	Patterns []string
+}
+
+type AmbiguousLayerError struct {
+	Path   string
+	Claims []LayerClaim
+}
+
+func (ambiguous *AmbiguousLayerError) Error() string {
+	described := make([]string, 0, len(ambiguous.Claims))
+	for _, claim := range ambiguous.Claims {
+		described = append(described, claim.Layer+" ("+strings.Join(claim.Patterns, ", ")+")")
+	}
+	return fmt.Sprintf("%s: path %q is claimed equally by layers %s: one of the patterns must be more specific",
+		ErrAmbiguousLayer.Error(), ambiguous.Path, joinNames(described))
+}
+
+func (ambiguous *AmbiguousLayerError) Unwrap() error {
+	return ErrAmbiguousLayer
+}
+
+func joinNames(names []string) string {
+	if len(names) < minimumToJoinWithAnd {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + " and " + names[last]
+}
+
+const minimumToJoinWithAnd = 2
+
+func Matches(path string, patterns []string) bool {
+	return bestMatchSpecificity(path, patterns) >= 0
+}
+
+func ResolveLayer(target string, layers map[string][]string, rules []Rule) (string, error) {
+	claims := strongestClaims(target, layers)
+	switch {
+	case len(claims) == 0:
+		return "", nil
+	case len(claims) == 1 || !anyRuleTouches(claims, rules):
+		return claims[0].Layer, nil
+	}
+	return "", &AmbiguousLayerError{Path: target, Claims: claims}
+}
+
+func strongestClaims(target string, layers map[string][]string) []LayerClaim {
+	var claims []LayerClaim
+	strongest := -1
+	for _, layerName := range slices.Sorted(maps.Keys(layers)) {
+		patterns := layers[layerName]
+		level := bestMatchSpecificity(target, patterns)
+		if level < 0 || level < strongest {
 			continue
 		}
-		if specificity > bestSpecificity || (specificity == bestSpecificity && layerName < bestLayer) {
-			bestLayer, bestSpecificity = layerName, specificity
+		if level > strongest {
+			strongest, claims = level, nil
+		}
+		claims = append(claims, LayerClaim{Layer: layerName, Patterns: matchingAt(target, patterns, level)})
+	}
+	return claims
+}
+
+func matchingAt(path string, patterns []string, level int) []string {
+	var matching []string
+	for _, pattern := range patterns {
+		if matchPattern(path, pattern) && specificity(pattern) == level {
+			matching = append(matching, pattern)
 		}
 	}
-	return bestLayer
+	slices.Sort(matching)
+	return slices.Compact(matching)
+}
+
+func anyRuleTouches(claims []LayerClaim, rules []Rule) bool {
+	for _, claim := range claims {
+		for _, candidate := range rules {
+			if candidate.Source == claim.Layer || slices.Contains(candidate.Deny, claim.Layer) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func bestMatchSpecificity(path string, patterns []string) int {

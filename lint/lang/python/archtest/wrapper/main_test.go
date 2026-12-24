@@ -462,3 +462,21 @@ func TestStripInlineComment(t *testing.T) {
 func TestStripInlineComment_EscapeInString(t *testing.T) {
 	assert.Equal(t, `x = "escaped\"quote"  `, stripInlineComment(`x = "escaped\"quote"  # comment`))
 }
+
+func TestExecute_AFileWhoseDirectoryTwoLayersClaimEquallyIsAToolFailureNotAPass(t *testing.T) {
+	dir := t.TempDir()
+	config := "layers:\n  contexts:\n    - src/orders/...\n  domain:\n    - src/**/domain/...\nrules:\n  - name: domain-imports-nothing\n    source: domain\n    deny: [contexts]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "arch.yml"), []byte(config), 0o644))
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "src", "orders", "domain"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "src", "orders", "domain", "order.py"), []byte("import os\n"), 0o644))
+	chdir(t, dir)
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--out", out, "src/orders/domain/order.py"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
+	assert.Contains(t, string(data), "claimed equally by layers contexts (src/orders/...) and domain (src/**/domain/...)")
+}

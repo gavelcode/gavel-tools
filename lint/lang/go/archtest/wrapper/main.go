@@ -83,7 +83,10 @@ func run(configPath, outputPath, modulePrefix string, files []string) error {
 
 func evaluateFile(sourceFile string, config archtest.Config, modulePrefix string) ([]archtest.Violation, error) {
 	pkgDir := filepath.Dir(sourceFile)
-	layer := archtest.MatchLayer(pkgDir, config.Layers)
+	layer, err := archtest.ResolveLayer(pkgDir, config.Layers, config.Rules)
+	if err != nil {
+		return nil, err
+	}
 	if layer == "" {
 		return nil, nil
 	}
@@ -93,7 +96,7 @@ func evaluateFile(sourceFile string, config archtest.Config, modulePrefix string
 		return nil, err
 	}
 
-	return archtest.EvaluateWithModule(sourceFile, layer, imports, config.Layers, config.Rules, modulePrefix), nil
+	return archtest.EvaluateWithModule(sourceFile, layer, imports, config.Layers, config.Rules, modulePrefix)
 }
 
 func detectModulePrefix() string {

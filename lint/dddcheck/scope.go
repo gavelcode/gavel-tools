@@ -35,7 +35,7 @@ func (config Config) classify(filePath string) (scope, bool) {
 func (config Config) domainRootDepth(directory string) (int, bool) {
 	depth, matched := 0, false
 	for _, pattern := range config.Domain {
-		if archtest.MatchLayer(directory, map[string][]string{"domain": {pattern}}) == "" {
+		if !archtest.Matches(directory, []string{pattern}) {
 			continue
 		}
 		matched = true
@@ -67,10 +67,5 @@ func (config Config) roleOf(segments []string) Role {
 }
 
 func matchesAny(directory string, patterns []string) bool {
-	for _, pattern := range patterns {
-		if archtest.MatchLayer(directory, map[string][]string{"domain": {pattern}}) != "" {
-			return true
-		}
-	}
-	return false
+	return archtest.Matches(directory, patterns)
 }
