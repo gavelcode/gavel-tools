@@ -548,3 +548,22 @@ func writeTSSource(t *testing.T, subdir, source string) string {
 	require.NoError(t, os.WriteFile(path, []byte(source), 0o644))
 	return path
 }
+
+func TestExecute_AFileWhoseDirectoryTwoLayersClaimEquallyIsAToolFailureNotAPass(t *testing.T) {
+	dir := t.TempDir()
+	config := "layers:\n  contexts:\n    - src/orders/...\n  domain:\n    - src/**/domain/...\nrules:\n  - name: domain-imports-nothing\n    source: domain\n    deny: [contexts]\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "arch.yml"), []byte(config), 0o644))
+	source := filepath.FromSlash("src/orders/domain/order.ts")
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, filepath.Dir(source)), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, source), []byte("export const order = 1;\n"), 0o644))
+	chdir(t, dir)
+	out := filepath.Join(dir, "out.sarif")
+
+	code := Main([]string{"--config", "arch.yml", "--out", out, source})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
+	assert.Contains(t, string(data), "claimed equally by layers contexts (src/orders/...) and domain (src/**/domain/...)")
+}
