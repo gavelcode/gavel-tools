@@ -1,6 +1,6 @@
 module(
     name = "gavel_tools",
-    version = "0.5.4",
+    version = "0.6.0",
     bazel_compatibility = [">=9.0.0"],
     compatibility_level = 1,
 )
@@ -28,13 +28,13 @@ use_repo(gavel_lint, "gavel_lint_toolchains")
 
 register_toolchains("@gavel_lint_toolchains//:all")
 
-bazel_dep(name = "gavel_tools_go", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_java", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_python", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_typescript", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_web", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_rust", version = "0.5.4", dev_dependency = True)
-bazel_dep(name = "gavel_tools_rust_rs", version = "0.5.4", dev_dependency = True)
+bazel_dep(name = "gavel_tools_go", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_java", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_python", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_typescript", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_web", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_rust", version = "0.6.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_rust_rs", version = "0.6.0", dev_dependency = True)
 
 local_path_override(
     module_name = "gavel_tools_go",
