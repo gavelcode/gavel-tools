@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/gavelcode/gavel-tools/lint/dddcheck"
 )
@@ -70,6 +71,23 @@ func TestD12TheMostSpecificContextOwnsAPath(t *testing.T) {
 	got := check(t, config, importing("core/casefile/reports/report.go", "core/casefile/domain/aggregates/casefile"))
 
 	assert.Equal(t, []string{"D12-foreign-context:core/casefile/domain/aggregates/casefile"}, got)
+}
+
+func TestD12APathClaimedEquallyByTwoContextsIsReportedNotChosen(t *testing.T) {
+	config := contextConfig()
+	config.Contexts = append(config.Contexts, contextOf("audit", "core/**/audit/..."))
+	config.Contexts = append(config.Contexts, contextOf("billing", "core/billing/..."))
+
+	own := dddcheckFindings(config, dddcheck.File{Path: "core/billing/audit/audit.go"})
+	imported := dddcheckFindings(config, importing("core/iam/application/register/handler.go", "core/billing/audit"))
+
+	require.Len(t, own, 1)
+	assert.Equal(t, dddcheck.RuleForeignContext, own[0].Rule)
+	assert.Equal(t, 1, own[0].Line)
+	assert.Contains(t, own[0].Message, "audit (core/**/audit/...) and billing (core/billing/...)")
+	require.Len(t, imported, 1)
+	assert.Equal(t, 3, imported[0].Line)
+	assert.Contains(t, imported[0].Message, "audit (core/**/audit/...) and billing (core/billing/...)")
 }
 
 func TestD13SharedCodeImportingAContextIsReported(t *testing.T) {

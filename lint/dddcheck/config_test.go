@@ -165,6 +165,7 @@ func TestLoadConfigRejectsInvalidContextRules(t *testing.T) {
 		"missing context path":  head + "  contexts:\n    a: {tables: [t]}\n",
 		"blank table":           head + "  contexts:\n    a: {path: \"a/...\", tables: [\" \"]}\n",
 		"table of two contexts": head + "  contexts:\n    a: {path: \"a/...\", tables: [t]}\n    b: {path: \"b/...\", tables: [T]}\n",
+		"path of two contexts":  head + "  contexts:\n    a: {path: \"a/...\"}\n    b: {path: \"a/...\"}\n",
 		"unknown context field": head + "  contexts:\n    a: {path: \"a/...\", schema: s}\n",
 		"blank application":     head + "  application: [\"\"]\n",
 		"blank infrastructure":  head + "  infrastructure: [\"\"]\n",

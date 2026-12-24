@@ -27,12 +27,16 @@ type AmbiguousLayerError struct {
 }
 
 func (ambiguous *AmbiguousLayerError) Error() string {
+	return fmt.Sprintf("%s: path %q is claimed equally by layers %s: one of the patterns must be more specific",
+		ErrAmbiguousLayer.Error(), ambiguous.Path, ambiguous.DescribeClaims())
+}
+
+func (ambiguous *AmbiguousLayerError) DescribeClaims() string {
 	described := make([]string, 0, len(ambiguous.Claims))
 	for _, claim := range ambiguous.Claims {
 		described = append(described, claim.Layer+" ("+strings.Join(claim.Patterns, ", ")+")")
 	}
-	return fmt.Sprintf("%s: path %q is claimed equally by layers %s: one of the patterns must be more specific",
-		ErrAmbiguousLayer.Error(), ambiguous.Path, joinNames(described))
+	return joinNames(described)
 }
 
 func (ambiguous *AmbiguousLayerError) Unwrap() error {

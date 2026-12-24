@@ -233,12 +233,17 @@ func rejectBlankPatterns(parsed section) error {
 
 func buildContexts(declared map[string]contextSection) ([]Context, error) {
 	owners := map[string]string{}
+	paths := map[string]string{}
 	contexts := make([]Context, 0, len(declared))
 	for _, contextName := range slices.Sorted(maps.Keys(declared)) {
 		entry := declared[contextName]
 		if blank(entry.Path) {
 			return nil, fmt.Errorf("%w: ddd.contexts.%s needs a path", ErrInvalidConfig, contextName)
 		}
+		if owner, taken := paths[entry.Path]; taken {
+			return nil, fmt.Errorf("%w: path %q is declared by contexts %s and %s", ErrInvalidConfig, entry.Path, owner, contextName)
+		}
+		paths[entry.Path] = contextName
 		tables := make([]string, 0, len(entry.Tables))
 		for _, table := range entry.Tables {
 			if blank(table) {

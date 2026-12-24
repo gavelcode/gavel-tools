@@ -1,17 +1,36 @@
 package dddcheck
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/gavelcode/gavel-tools/lint/archtest"
 )
 
+const firstLine = 1
+
 func (config Config) contextOf(directory string) string {
+	owner, _ := config.resolveContext(directory)
+	return owner
+}
+
+func (config Config) resolveContext(directory string) (string, error) {
 	layers := make(map[string][]string, len(config.Contexts))
+	everyContext := make([]archtest.Rule, 0, len(config.Contexts))
 	for _, declared := range config.Contexts {
 		layers[declared.Name] = []string{declared.Path}
+		everyContext = append(everyContext, archtest.Rule{Source: declared.Name})
 	}
-	return archtest.MatchLayer(directory, layers)
+	return archtest.ResolveLayer(directory, layers, everyContext)
+}
+
+func ambiguousContext(source File, line int, directory string, err error) []Finding {
+	var ambiguous *archtest.AmbiguousLayerError
+	if !errors.As(err, &ambiguous) {
+		return nil
+	}
+	return []Finding{finding(RuleForeignContext, source, line, directory,
+		"claimed equally by contexts "+ambiguous.DescribeClaims()+": make one of their paths more specific")}
 }
 
 func (config Config) tableOwners() map[string]string {
@@ -26,14 +45,22 @@ func (config Config) tableOwners() map[string]string {
 
 func checkForeignContext(checking checkContext, source File) []Finding {
 	config := checking.config
-	ownContext := config.contextOf(directoryOf(source.Path))
+	directory := directoryOf(source.Path)
+	ownContext, err := config.resolveContext(directory)
+	if err != nil {
+		return ambiguousContext(source, firstLine, directory, err)
+	}
 	if ownContext == "" {
 		return nil
 	}
-	fromInfrastructure := matchesAny(directoryOf(source.Path), config.Infrastructure)
+	fromInfrastructure := matchesAny(directory, config.Infrastructure)
 	var findings []Finding
 	for _, imported := range source.Imports {
-		other := config.contextOf(imported.Path)
+		other, err := config.resolveContext(imported.Path)
+		if err != nil {
+			findings = append(findings, ambiguousContext(source, imported.Line, imported.Path, err)...)
+			continue
+		}
 		if other == "" || other == ownContext || matchesAny(imported.Path, config.Published) {
 			continue
 		}
