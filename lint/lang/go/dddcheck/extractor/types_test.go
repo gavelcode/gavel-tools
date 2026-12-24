@@ -18,8 +18,8 @@ func TestStructFieldsCarryNameLineAndVisibility(t *testing.T) {
 	assert.Equal(t, 3, plate.Line)
 	assert.True(t, plate.CarriesData)
 	assert.Equal(t, []dddcheck.Field{
-		{Name: "Number", Line: 4, Public: true},
-		{Name: "region", Line: 5},
+		{Name: "Number", Line: 4, Public: true, RawText: true},
+		{Name: "region", Line: 5, RawText: true},
 	}, plate.Fields)
 }
 

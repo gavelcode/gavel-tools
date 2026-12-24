@@ -33,6 +33,15 @@ dddcheck_report(
         ":model_violations",
         ":outside_domain",
         ":valueobject_violations",
+        "//examples/dddcheck/testdata/shop/billing/application/quote",
+        "//examples/dddcheck/testdata/shop/billing/domain/aggregates/invoice",
+        "//examples/dddcheck/testdata/shop/platform/router",
+        "//examples/dddcheck/testdata/shop/sales/application/list",
+        "//examples/dddcheck/testdata/shop/sales/application/place",
+        "//examples/dddcheck/testdata/shop/sales/domain/aggregates/order",
+        "//examples/dddcheck/testdata/shop/sales/domain/repositories",
+        "//examples/dddcheck/testdata/shop/sales/domain/services",
+        "//examples/dddcheck/testdata/shop/sales/infrastructure/ledger",
     ],
 )
 

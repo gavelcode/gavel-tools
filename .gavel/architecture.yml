@@ -1,5 +1,15 @@
 ddd:
-  domain: ["examples/dddcheck/testdata/domain/..."]
+  domain:
+    - "examples/dddcheck/testdata/domain/..."
+    - "examples/dddcheck/testdata/shop/**/domain/..."
   roles:
-    aggregates: ["model"]
+    aggregates: ["model", "aggregates"]
     valueobjects: ["valueobjects"]
+    repositories: ["repositories"]
+    services: ["services"]
+  application: ["examples/dddcheck/testdata/shop/**/application/..."]
+  infrastructure: ["examples/dddcheck/testdata/shop/**/infrastructure/..."]
+  contexts:
+    sales: {path: "examples/dddcheck/testdata/shop/sales/...", tables: [orders]}
+    billing: {path: "examples/dddcheck/testdata/shop/billing/...", tables: [invoices]}
+  context_free: ["examples/dddcheck/testdata/shop/platform/..."]

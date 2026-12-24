@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -33,6 +34,30 @@ type Config struct {
 	BannedSuffixes []string
 	Factories      []string
 	Disable        []string
+	Application    []string
+	Infrastructure []string
+	Published      []string
+	ContextFree    []string
+	Messages       []string
+	Contexts       []Context
+	Allow          []Allowance
+}
+
+type Context struct {
+	Name   string
+	Path   string
+	Tables []string
+}
+
+type Allowance struct {
+	Rule   string
+	Path   string
+	Symbol string
+	Reason string
+}
+
+func DefaultMessages() []string {
+	return []string{"Command", "Query"}
 }
 
 func DefaultBannedSuffixes() []string {
@@ -50,11 +75,14 @@ func (config Config) WithDefaults() Config {
 	if config.Factories == nil {
 		config.Factories = DefaultFactories()
 	}
+	if config.Messages == nil {
+		config.Messages = DefaultMessages()
+	}
 	return config
 }
 
 func (config Config) Enabled() bool {
-	return len(config.Domain) > 0
+	return len(config.Domain) > 0 || len(config.Contexts) > 0 || len(config.Application) > 0 || len(config.ContextFree) > 0
 }
 
 func (config Config) hasRoleDirectories() bool {
@@ -70,13 +98,32 @@ func (config Config) disabled(rule string) bool {
 	return slices.Contains(config.Disable, rule)
 }
 
+type contextSection struct {
+	Path   string   `yaml:"path"`
+	Tables []string `yaml:"tables"`
+}
+
+type allowSection struct {
+	Rule   string `yaml:"rule"`
+	Path   string `yaml:"path"`
+	Symbol string `yaml:"symbol"`
+	Reason string `yaml:"reason"`
+}
+
 type section struct {
-	Domain         []string            `yaml:"domain"`
-	Kernel         []string            `yaml:"kernel"`
-	Roles          map[string][]string `yaml:"roles"`
-	BannedSuffixes []string            `yaml:"banned_suffixes"`
-	Factories      []string            `yaml:"factories"`
-	Disable        []string            `yaml:"disable"`
+	Domain         []string                  `yaml:"domain"`
+	Kernel         []string                  `yaml:"kernel"`
+	Roles          map[string][]string       `yaml:"roles"`
+	BannedSuffixes []string                  `yaml:"banned_suffixes"`
+	Factories      []string                  `yaml:"factories"`
+	Disable        []string                  `yaml:"disable"`
+	Application    []string                  `yaml:"application"`
+	Infrastructure []string                  `yaml:"infrastructure"`
+	Published      []string                  `yaml:"published"`
+	ContextFree    []string                  `yaml:"context_free"`
+	Messages       []string                  `yaml:"messages"`
+	Contexts       map[string]contextSection `yaml:"contexts"`
+	Allow          []allowSection            `yaml:"allow"`
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -116,23 +163,26 @@ func decodeStrict(node *yaml.Node) (section, error) {
 }
 
 func buildConfig(parsed section) (Config, error) {
-	if len(parsed.Domain) == 0 {
+	if len(parsed.Domain) == 0 && len(parsed.Contexts) == 0 && len(parsed.Application) == 0 && len(parsed.ContextFree) == 0 {
 		return Config{}, fmt.Errorf("%w: ddd.domain needs at least one pattern", ErrInvalidConfig)
 	}
-	if slices.ContainsFunc(parsed.Domain, blank) {
-		return Config{}, fmt.Errorf("%w: ddd.domain holds a blank pattern", ErrInvalidConfig)
-	}
-	if slices.ContainsFunc(parsed.Kernel, blank) {
-		return Config{}, fmt.Errorf("%w: ddd.kernel holds a blank pattern", ErrInvalidConfig)
+	if err := rejectBlankPatterns(parsed); err != nil {
+		return Config{}, err
 	}
 	roles, err := buildRoles(parsed.Roles)
 	if err != nil {
 		return Config{}, err
 	}
-	for _, rule := range parsed.Disable {
-		if !knownRule(rule) {
-			return Config{}, fmt.Errorf("%w: ddd.disable names unknown rule %q", ErrInvalidConfig, rule)
-		}
+	if err := rejectUnknownDisabled(parsed.Disable); err != nil {
+		return Config{}, err
+	}
+	contexts, err := buildContexts(parsed.Contexts)
+	if err != nil {
+		return Config{}, err
+	}
+	allow, err := buildAllowances(parsed.Allow)
+	if err != nil {
+		return Config{}, err
 	}
 	return Config{
 		Domain:         parsed.Domain,
@@ -141,7 +191,92 @@ func buildConfig(parsed section) (Config, error) {
 		BannedSuffixes: parsed.BannedSuffixes,
 		Factories:      parsed.Factories,
 		Disable:        parsed.Disable,
+		Application:    parsed.Application,
+		Infrastructure: parsed.Infrastructure,
+		Published:      parsed.Published,
+		ContextFree:    parsed.ContextFree,
+		Messages:       parsed.Messages,
+		Contexts:       contexts,
+		Allow:          allow,
 	}.WithDefaults(), nil
+}
+
+func rejectUnknownDisabled(disabled []string) error {
+	for _, rule := range disabled {
+		if !knownRule(rule) {
+			return fmt.Errorf("%w: ddd.disable names unknown rule %q", ErrInvalidConfig, rule)
+		}
+	}
+	return nil
+}
+
+func rejectBlankPatterns(parsed section) error {
+	lists := []struct {
+		key      string
+		patterns []string
+	}{
+		{"domain", parsed.Domain},
+		{"kernel", parsed.Kernel},
+		{"application", parsed.Application},
+		{"infrastructure", parsed.Infrastructure},
+		{"published", parsed.Published},
+		{"context_free", parsed.ContextFree},
+		{"messages", parsed.Messages},
+	}
+	for _, list := range lists {
+		if slices.ContainsFunc(list.patterns, blank) {
+			return fmt.Errorf("%w: ddd.%s holds a blank pattern", ErrInvalidConfig, list.key)
+		}
+	}
+	return nil
+}
+
+func buildContexts(declared map[string]contextSection) ([]Context, error) {
+	owners := map[string]string{}
+	paths := map[string]string{}
+	contexts := make([]Context, 0, len(declared))
+	for _, contextName := range slices.Sorted(maps.Keys(declared)) {
+		entry := declared[contextName]
+		if blank(entry.Path) {
+			return nil, fmt.Errorf("%w: ddd.contexts.%s needs a path", ErrInvalidConfig, contextName)
+		}
+		if owner, taken := paths[entry.Path]; taken {
+			return nil, fmt.Errorf("%w: path %q is declared by contexts %s and %s", ErrInvalidConfig, entry.Path, owner, contextName)
+		}
+		paths[entry.Path] = contextName
+		tables := make([]string, 0, len(entry.Tables))
+		for _, table := range entry.Tables {
+			if blank(table) {
+				return nil, fmt.Errorf("%w: ddd.contexts.%s holds a blank table", ErrInvalidConfig, contextName)
+			}
+			normalised := NormaliseTable(table)
+			if owner, taken := owners[normalised]; taken {
+				return nil, fmt.Errorf("%w: table %q is declared by contexts %s and %s", ErrInvalidConfig, normalised, owner, contextName)
+			}
+			owners[normalised] = contextName
+			tables = append(tables, normalised)
+		}
+		slices.Sort(tables)
+		contexts = append(contexts, Context{Name: contextName, Path: entry.Path, Tables: tables})
+	}
+	return contexts, nil
+}
+
+func buildAllowances(declared []allowSection) ([]Allowance, error) {
+	var allowances []Allowance
+	for position, entry := range declared {
+		if !knownRule(entry.Rule) {
+			return nil, fmt.Errorf("%w: ddd.allow[%d] names unknown rule %q", ErrInvalidConfig, position, entry.Rule)
+		}
+		if blank(entry.Path) {
+			return nil, fmt.Errorf("%w: ddd.allow[%d] needs a path", ErrInvalidConfig, position)
+		}
+		if blank(entry.Reason) {
+			return nil, fmt.Errorf("%w: ddd.allow[%d] needs a reason", ErrInvalidConfig, position)
+		}
+		allowances = append(allowances, Allowance(entry))
+	}
+	return allowances, nil
 }
 
 func buildRoles(declared map[string][]string) (map[Role][]string, error) {

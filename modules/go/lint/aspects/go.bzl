@@ -238,6 +238,8 @@ def _go_dddcheck_aspect_impl(target, ctx):
             "go-dddcheck",
             "--config",
             ".gavel/architecture.yml",
+            "--module-prefix",
+            _go_module_prefix(target, ctx),
             "--out",
             output.path,
         ] + [src.path for src in srcs],

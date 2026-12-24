@@ -33,7 +33,7 @@ func TestGeneratedFilesAreSkipped(t *testing.T) {
 }
 
 func TestAFileThatDoesNotParseIsReportedAndTheRestStillExtracted(t *testing.T) {
-	files, failures := extractor.Extract([]extractor.Source{
+	files, failures := extractor.Extract("", []extractor.Source{
 		{Path: "core/domain/model/broken.go", Content: []byte("package model\n\nfunc (")},
 		{Path: "core/domain/model/fine.go", Content: []byte("package model\n\ntype Plate struct{}\n")},
 	})

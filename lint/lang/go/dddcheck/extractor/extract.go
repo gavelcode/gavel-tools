@@ -22,14 +22,12 @@ type parsedSource struct {
 	fileSet *token.FileSet
 }
 
-type declaredTypes map[string]map[string]bool
-
-func Extract(sources []Source) ([]dddcheck.File, []error) {
+func Extract(modulePath string, sources []Source) ([]dddcheck.File, []error) {
 	parsed, failures := parseAll(sources)
-	declared := collectDeclaredTypes(parsed)
+	packages := collectPackages(parsed, modulePath)
 	files := make([]dddcheck.File, 0, len(parsed))
 	for _, source := range parsed {
-		files = append(files, buildFile(source, declared[directoryOf(source.path)]))
+		files = append(files, buildFile(newUnit(source, modulePath, packages)))
 	}
 	return files, failures
 }
@@ -59,20 +57,6 @@ func directoryOf(filePath string) string {
 	return path.Dir(strings.ReplaceAll(filePath, "\\", "/"))
 }
 
-func collectDeclaredTypes(parsed []parsedSource) declaredTypes {
-	declared := declaredTypes{}
-	for _, source := range parsed {
-		directory := directoryOf(source.path)
-		if declared[directory] == nil {
-			declared[directory] = map[string]bool{}
-		}
-		for _, spec := range typeSpecs(source.syntax) {
-			declared[directory][spec.Name.Name] = true
-		}
-	}
-	return declared
-}
-
 func typeSpecs(syntax *ast.File) []*ast.TypeSpec {
 	var specs []*ast.TypeSpec
 	for _, declaration := range syntax.Decls {
@@ -87,25 +71,27 @@ func typeSpecs(syntax *ast.File) []*ast.TypeSpec {
 	return specs
 }
 
-func buildFile(source parsedSource, localTypes map[string]bool) dddcheck.File {
+func buildFile(current unit) dddcheck.File {
+	source := current.source
 	extracted := dddcheck.File{Path: source.path}
-	lineNumber := func(position token.Pos) int { return source.fileSet.Position(position).Line }
 	for _, spec := range typeSpecs(source.syntax) {
-		extracted.Types = append(extracted.Types, buildType(spec, lineNumber))
+		extracted.Types = append(extracted.Types, buildType(spec, current))
 	}
-	extracted.Values = collectValues(source.syntax, lineNumber)
-	extracted.Serialisation = collectSerialisation(source.syntax, lineNumber)
+	extracted.Values = collectValues(source.syntax, current.lineNumber)
+	extracted.Serialisation = collectSerialisation(source.syntax, current.lineNumber)
+	extracted.Imports = collectImports(source.syntax, current)
+	extracted.SQL = collectSQL(source.syntax, current.lineNumber)
 	for _, declaration := range source.syntax.Decls {
 		function, isFunction := declaration.(*ast.FuncDecl)
 		if !isFunction {
 			continue
 		}
-		callable := buildCallable(function, localTypes, lineNumber)
+		callable := buildCallable(function, current)
 		if function.Recv == nil {
 			extracted.Functions = append(extracted.Functions, dddcheck.Function{Callable: callable, Public: ast.IsExported(function.Name.Name)})
 			continue
 		}
-		extracted.Methods = append(extracted.Methods, buildMethod(function, callable))
+		extracted.Methods = append(extracted.Methods, buildMethod(function, callable, current))
 	}
 	return extracted
 }

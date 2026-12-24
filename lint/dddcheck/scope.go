@@ -19,8 +19,15 @@ type scope struct {
 	kernel bool
 }
 
+func directoryOf(filePath string) string {
+	return path.Dir(strings.ReplaceAll(filePath, "\\", pathSeparator))
+}
+
 func (config Config) classify(filePath string) (scope, bool) {
-	directory := path.Dir(strings.ReplaceAll(filePath, "\\", pathSeparator))
+	return config.classifyDirectory(directoryOf(filePath))
+}
+
+func (config Config) classifyDirectory(directory string) (scope, bool) {
 	if matchesAny(directory, config.Kernel) {
 		return scope{kernel: true}, true
 	}

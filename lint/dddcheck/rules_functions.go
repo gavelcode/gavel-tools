@@ -1,7 +1,6 @@
 package dddcheck
 
 import (
-	"path"
 	"strings"
 )
 
@@ -43,7 +42,7 @@ func rawParameterFindings(checking checkContext, source File, qualifier string, 
 	if callable.ReturnedType == "" || !hasAnyPrefix(callable.Name, checking.config.Factories) {
 		return nil
 	}
-	if checking.wrapsPrimitive(path.Dir(source.Path), callable.ReturnedType) {
+	if checking.wrapsPrimitive(directoryOf(source.Path), callable.ReturnedType) {
 		return nil
 	}
 	var findings []Finding

@@ -100,3 +100,101 @@ func TestInvalidSectionsWrapTheInvalidConfigError(t *testing.T) {
 
 	assert.ErrorIs(t, err, dddcheck.ErrInvalidConfig)
 }
+
+const contextsSection = `
+ddd:
+  domain: ["core/**/domain/..."]
+  application: ["core/**/application/..."]
+  infrastructure: ["core/**/infrastructure/..."]
+  contexts:
+    iam:      {path: "core/iam/...",      tables: [iam_users]}
+    casefile: {path: "core/casefile/...", tables: [casefiles, evidences]}
+  published: ["core/iam/domain/valueobjects/..."]
+  context_free: ["core/platform/..."]
+  messages: [Command]
+  allow:
+    - {rule: D11-query-loads-aggregates, path: "core/project/application/getpolicy/...", symbol: getpolicy, reason: "it feeds a judgement"}
+`
+
+func TestLoadConfigReadsContextsApplicationAndAllowances(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, contextsSection))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"core/**/application/..."}, config.Application)
+	assert.Equal(t, []string{"core/**/infrastructure/..."}, config.Infrastructure)
+	assert.Equal(t, []string{"core/iam/domain/valueobjects/..."}, config.Published)
+	assert.Equal(t, []string{"core/platform/..."}, config.ContextFree)
+	assert.Equal(t, []string{"Command"}, config.Messages)
+	assert.Equal(t, []dddcheck.Context{
+		{Name: "casefile", Path: "core/casefile/...", Tables: []string{"casefiles", "evidences"}},
+		{Name: "iam", Path: "core/iam/...", Tables: []string{"iam_users"}},
+	}, config.Contexts)
+	assert.Equal(t, []dddcheck.Allowance{{
+		Rule: "D11-query-loads-aggregates", Path: "core/project/application/getpolicy/...",
+		Symbol: "getpolicy", Reason: "it feeds a judgement",
+	}}, config.Allow)
+}
+
+func TestLoadConfigDefaultsTheMessageTypesToCommandAndQuery(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"core/domain/...\"]\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Command", "Query"}, config.Messages)
+	assert.Empty(t, config.Contexts)
+	assert.Empty(t, config.Allow)
+}
+
+func TestLoadConfigAcceptsContextsWithoutADomain(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  contexts:\n    a: {path: \"a/...\"}\n"))
+
+	require.NoError(t, err)
+	assert.True(t, config.Enabled())
+}
+
+func TestLoadConfigNormalisesDeclaredTables(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  contexts:\n    a: {path: \"a/...\", tables: [Public.Users, '\"Orders\"']}\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"orders", "users"}, config.Contexts[0].Tables)
+}
+
+func TestLoadConfigRejectsInvalidContextRules(t *testing.T) {
+	const head = "ddd:\n  domain: [\"a/...\"]\n"
+	cases := map[string]string{
+		"blank context path":    head + "  contexts:\n    a: {path: \" \"}\n",
+		"missing context path":  head + "  contexts:\n    a: {tables: [t]}\n",
+		"blank table":           head + "  contexts:\n    a: {path: \"a/...\", tables: [\" \"]}\n",
+		"table of two contexts": head + "  contexts:\n    a: {path: \"a/...\", tables: [t]}\n    b: {path: \"b/...\", tables: [T]}\n",
+		"path of two contexts":  head + "  contexts:\n    a: {path: \"a/...\"}\n    b: {path: \"a/...\"}\n",
+		"unknown context field": head + "  contexts:\n    a: {path: \"a/...\", schema: s}\n",
+		"blank application":     head + "  application: [\"\"]\n",
+		"blank infrastructure":  head + "  infrastructure: [\"\"]\n",
+		"blank published":       head + "  published: [\"\"]\n",
+		"blank context free":    head + "  context_free: [\"\"]\n",
+		"blank message":         head + "  messages: [\"\"]\n",
+		"allow unknown rule":    head + "  allow:\n    - {rule: D0-none, path: \"a/...\", reason: why}\n",
+		"allow without reason":  head + "  allow:\n    - {rule: D1-role-folder, path: \"a/...\"}\n",
+		"allow blank reason":    head + "  allow:\n    - {rule: D1-role-folder, path: \"a/...\", reason: \" \"}\n",
+		"allow without path":    head + "  allow:\n    - {rule: D1-role-folder, reason: why}\n",
+		"allow unknown field":   head + "  allow:\n    - {rule: D1-role-folder, path: \"a/...\", reason: why, until: never}\n",
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := dddcheck.LoadConfig(writeConfig(t, content))
+
+			require.ErrorIs(t, err, dddcheck.ErrInvalidConfig)
+		})
+	}
+}
+
+func TestLoadConfigAcceptsTheNewRuleIdsInDisable(t *testing.T) {
+	ids := []string{
+		"D10-raw-identity", "D11-query-loads-aggregates", "D12-foreign-context", "D13-context-in-shared-code",
+		"D14-foreign-table", "D15-aggregate-setter", "D16-service-persists", "D17-exposed-collection",
+	}
+	for _, id := range ids {
+		_, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  disable: ["+id+"]\n"))
+
+		require.NoError(t, err, id)
+	}
+}

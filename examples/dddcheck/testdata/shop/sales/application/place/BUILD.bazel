@@ -1,0 +1,11 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "place",
+    srcs = ["command.go"],
+    importpath = "example.test/examples/dddcheck/testdata/shop/sales/application/place",
+    visibility = [
+        "//examples/dddcheck:__pkg__",
+        "//examples/dddcheck/testdata/shop:__subpackages__",
+    ],
+)

@@ -136,7 +136,7 @@ to the filegroup — no fork or module override needed.
 
 ### dddcheck: tactical-DDD rules for the domain layer
 
-dddcheck holds its rules (`D1`–`D9`) once, in a language-neutral engine
+dddcheck holds its rules (`D1`–`D17`) once, in a language-neutral engine
 (`lint/dddcheck`) that works on a small declaration model; each language brings
 only an extractor that turns source into that model (today Go, in
 `lint/lang/go/dddcheck/extractor`), so a new language never touches the rules. It
@@ -149,6 +149,36 @@ from D1 and the role-based rules (D3–D5). D8 does not fire for factories of pr
 wrappers (aliases, enums, single-field structs, anything under a `valueobjects`
 directory), because a value object's own constructor is where a raw primitive is
 legitimately wrapped.
+
+`D10`–`D17` look outside the domain layer and between bounded contexts. Each one runs
+only when the `ddd:` keys it needs are declared (`application`, `infrastructure`,
+`contexts`, `published`, `context_free`, `messages`, and the existing `roles`), so a
+consumer that declares none of them sees no new finding from D10–D14; D15–D17 need
+the `aggregates`, `valueobjects` or `services` roles. The keys are in
+`lint/dddcheck/config.go`, the rules in `rules_application.go`, `rules_contexts.go`,
+`rules_aggregates.go` and `rules_services.go`. Three choices the code cannot say:
+
+- **Facts, not verdicts.** The model an extractor fills holds imports (relative to
+  the module, so the Go wrapper takes `--module-prefix` or reads `go.mod`), the
+  tables named in string literals, what a method assigns and returns, and the types
+  of fields and call receivers. The rules decide; `TablesNamed` (`lint/dddcheck/sql.go`)
+  is the only SQL reader and every language reuses it.
+- **SQL is read from string literals one at a time.** A literal counts only when it
+  starts like a statement (or, in capitals, like a `FROM`/`JOIN` fragment), so a
+  query assembled from pieces is seen piece by piece and prose that merely starts
+  with "select" or "delete from" can still be misread; `allow` is the way out.
+  Receiver types of calls (D16) are resolved from the receiver, the parameters and
+  the fields of types declared in the same package.
+- **A setter only stores what it is given.** D15 flags a public method that returns
+  nothing and whose every statement assigns a parameter or a constant to a field of
+  its receiver. Assigning `nil` or a composite value is a reset, which is business
+  (`Forget`, `ClearEvents`), and anything computed or guarded is out.
+- **`allow` entries need a `reason`** and apply to every rule, D1–D9 included: a
+  rule id, a path pattern (a directory or a file), optionally the symbol of the
+  finding. An unknown rule or a blank reason is a configuration error.
+
+The report is deterministic: findings are ordered by path, line and rule, contexts
+by name, and `lint/dddcheck/determinism_test.go` shuffles the input to prove it.
 
 ### How archtest resolves layers
 

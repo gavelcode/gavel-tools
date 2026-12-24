@@ -22,30 +22,42 @@ func serialisationImportRoots() []string {
 
 const yamlImportPrefix = "gopkg.in/yaml"
 
-func buildType(spec *ast.TypeSpec, lineNumber lineOf) dddcheck.Type {
-	declared := dddcheck.Type{Name: spec.Name.Name, Kind: dddcheck.KindAlias, Line: lineNumber(spec.Name.Pos())}
+func buildType(spec *ast.TypeSpec, current unit) dddcheck.Type {
+	declared := dddcheck.Type{Name: spec.Name.Name, Kind: dddcheck.KindAlias, Line: current.lineNumber(spec.Name.Pos())}
 	switch typed := spec.Type.(type) {
 	case *ast.InterfaceType:
 		declared.Kind = dddcheck.KindInterface
 	case *ast.StructType:
 		declared.Kind = dddcheck.KindStruct
-		declared.Fields = buildFields(typed, lineNumber)
+		declared.Fields = buildFields(typed, current)
 		declared.CarriesData = len(declared.Fields) > 0
 	}
 	return declared
 }
 
-func buildFields(structure *ast.StructType, lineNumber lineOf) []dddcheck.Field {
+func buildFields(structure *ast.StructType, current unit) []dddcheck.Field {
 	var fields []dddcheck.Field
 	for _, entry := range structure.Fields.List {
-		marker := hasSerialisationTag(entry.Tag)
+		shared := dddcheck.Field{
+			SerialisationMarker: hasSerialisationTag(entry.Tag),
+			RawText:             isRawText(entry.Type),
+			Collection:          isCollectionExpression(entry.Type, current.facts().collections),
+			Type:                resolveType(entry.Type, current.aliases, current.directory),
+		}
 		if len(entry.Names) == 0 {
-			name := typeName(entry.Type)
-			fields = append(fields, dddcheck.Field{Name: name, Line: lineNumber(entry.Type.Pos()), Public: ast.IsExported(name), SerialisationMarker: marker})
+			embedded := shared
+			embedded.Name = typeName(entry.Type)
+			embedded.Line = current.lineNumber(entry.Type.Pos())
+			embedded.Public = ast.IsExported(embedded.Name)
+			fields = append(fields, embedded)
 			continue
 		}
 		for _, name := range entry.Names {
-			fields = append(fields, dddcheck.Field{Name: name.Name, Line: lineNumber(name.Pos()), Public: name.IsExported(), SerialisationMarker: marker})
+			named := shared
+			named.Name = name.Name
+			named.Line = current.lineNumber(name.Pos())
+			named.Public = name.IsExported()
+			fields = append(fields, named)
 		}
 	}
 	return fields

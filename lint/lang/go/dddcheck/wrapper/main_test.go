@@ -3,6 +3,7 @@ package wrapper_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -146,4 +147,60 @@ func TestMainFailsWhenTheReportPathIsADirectory(t *testing.T) {
 	code := wrapper.Main([]string{"--config", "arch.yml", "--out", filepath.Join(root, "report.sarif"), "plate.go"})
 
 	assert.Equal(t, 1, code)
+}
+
+const contextsConfig = `ddd:
+  contexts:
+    casefile: {path: "core/casefile/...", tables: [casefiles]}
+    iam: {path: "core/iam/...", tables: [iam_users]}
+`
+
+const foreignSource = "package open\n\nimport \"example.test/app/core/iam/domain/aggregates/user\"\n\nconst find = \"SELECT id FROM iam_users\"\n"
+
+func TestMainStripsTheModulePrefixFromImportsSoContextsCanBeMatched(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "arch.yml", contextsConfig)
+	write(t, root, "core/casefile/application/open/handler.go", foreignSource)
+	out := filepath.Join(root, "report.sarif")
+
+	code := wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/casefile/application/open/handler.go"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "D12-foreign-context")
+	assert.Contains(t, string(data), "core/iam/domain/aggregates/user")
+	assert.Contains(t, string(data), "D14-foreign-table")
+}
+
+func TestMainFallsBackToTheModuleOfGoModWhenNoPrefixIsGiven(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "go.mod", "module example.test/app\n\ngo 1.25\n")
+	write(t, root, "arch.yml", contextsConfig)
+	write(t, root, "core/casefile/application/open/handler.go", foreignSource)
+	out := filepath.Join(root, "report.sarif")
+
+	code := wrapper.Main([]string{"--config", "arch.yml", "--out", out, "core/casefile/application/open/handler.go"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "D12-foreign-context")
+}
+
+func TestMainReportsTheSameBytesWhateverTheOrderOfTheFiles(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "arch.yml", contextsConfig)
+	first := write(t, root, "core/casefile/application/open/handler.go", foreignSource)
+	second := write(t, root, "core/casefile/application/close/handler.go", strings.Replace(foreignSource, "package open", "package close", 1))
+	forward, backward := filepath.Join(root, "forward.sarif"), filepath.Join(root, "backward.sarif")
+
+	require.Equal(t, 0, wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", forward, first, second}))
+	require.Equal(t, 0, wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", backward, second, first}))
+
+	left, err := os.ReadFile(forward)
+	require.NoError(t, err)
+	right, err := os.ReadFile(backward)
+	require.NoError(t, err)
+	assert.Equal(t, string(left), string(right))
 }
