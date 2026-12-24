@@ -2,8 +2,12 @@ package archtest
 
 import (
 	"fmt"
+	"path"
+	"path/filepath"
 	"strings"
 )
+
+const generatedPathParts = 4
 
 type Import struct {
 	Path string
@@ -11,12 +15,14 @@ type Import struct {
 }
 
 type Violation struct {
-	RuleName   string
-	SourceFile string
-	SourceLine int
-	SourcePkg  string
-	TargetPkg  string
-	Message    string
+	RuleName    string
+	SourceFile  string
+	SourceLine  int
+	SourcePkg   string
+	TargetPkg   string
+	SourceLayer string
+	TargetLayer string
+	Message     string
 }
 
 func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule, modulePrefix string) ([]Violation, error) {
@@ -54,18 +60,28 @@ func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[strin
 		for _, archRule := range applicableRules {
 			if isDenied(targetLayer, archRule.Deny) {
 				violations = append(violations, Violation{
-					RuleName:   archRule.Name,
-					SourceFile: sourceFile,
-					SourceLine: importEntry.Line,
-					SourcePkg:  sourceLayer,
-					TargetPkg:  targetLayer,
-					Message:    fmt.Sprintf("%s imports %s (layer %q -> %q denied by rule %q)", sourceFile, importEntry.Path, sourceLayer, targetLayer, archRule.Name),
+					RuleName:    archRule.Name,
+					SourceFile:  sourceFile,
+					SourceLine:  importEntry.Line,
+					SourcePkg:   sourcePackage(sourceFile),
+					TargetPkg:   importEntry.Path,
+					SourceLayer: sourceLayer,
+					TargetLayer: targetLayer,
+					Message:     fmt.Sprintf("%s imports %s (layer %q -> %q denied by rule %q)", sourceFile, importEntry.Path, sourceLayer, targetLayer, archRule.Name),
 				})
 			}
 		}
 	}
 
 	return violations, nil
+}
+
+func sourcePackage(sourceFile string) string {
+	slashed := filepath.ToSlash(sourceFile)
+	if parts := strings.SplitN(slashed, "/", generatedPathParts); len(parts) == generatedPathParts && parts[0] == "bazel-out" && parts[2] == "bin" {
+		slashed = parts[generatedPathParts-1]
+	}
+	return path.Dir(slashed)
 }
 
 func filterRulesForLayer(layer string, rules []Rule) []Rule {

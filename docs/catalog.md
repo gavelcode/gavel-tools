@@ -210,3 +210,10 @@ directory path of the file under analysis and of each import.
 - **Module-only Java patterns are rejected.** A pattern that is just a module
   source root (e.g. `core/app/src/main/java/...`) selects no package, so the run
   fails with an error naming the layer and pattern instead of passing silently.
+- **A violation names packages and layers.** The SARIF result carries
+  `sourcePkg` and `targetPkg` (the directory of the source file, with any
+  `bazel-out/<configuration>/bin/` prefix dropped, and the import path as
+  archtest received it) next to `sourceLayer` and `targetLayer`. A consumer that
+  remembers known violations must tell apart two between the same layers, which
+  the layers alone cannot do. The `gavel/v1` fingerprint still hashes the rule,
+  the source file and the target layer, so no fingerprint changed.

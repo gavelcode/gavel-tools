@@ -31,13 +31,13 @@ func TestEvaluate(t *testing.T) {
 	}
 
 	tests := []struct {
-		name           string
-		sourceFile     string
-		sourceLayer    string
-		imports        []archtest.Import
-		wantViolations int
-		wantRuleName   string
-		wantTargetPkg  string
+		name            string
+		sourceFile      string
+		sourceLayer     string
+		imports         []archtest.Import
+		wantViolations  int
+		wantRuleName    string
+		wantTargetLayer string
 	}{
 		{
 			name:        "deniedImportCreatesViolation",
@@ -46,9 +46,9 @@ func TestEvaluate(t *testing.T) {
 			imports: []archtest.Import{
 				{Path: "internal/application/handler.go", Line: 5},
 			},
-			wantViolations: 1,
-			wantRuleName:   "domain-imports-nothing",
-			wantTargetPkg:  "application",
+			wantViolations:  1,
+			wantRuleName:    "domain-imports-nothing",
+			wantTargetLayer: "application",
 		},
 		{
 			name:        "allowedImportCreatesNoViolation",
@@ -117,8 +117,8 @@ func TestEvaluate(t *testing.T) {
 			if testCase.wantViolations > 0 && testCase.wantRuleName != "" {
 				assert.Equal(t, testCase.wantRuleName, violations[0].RuleName)
 			}
-			if testCase.wantViolations > 0 && testCase.wantTargetPkg != "" {
-				assert.Equal(t, testCase.wantTargetPkg, violations[0].TargetPkg)
+			if testCase.wantViolations > 0 && testCase.wantTargetLayer != "" {
+				assert.Equal(t, testCase.wantTargetLayer, violations[0].TargetLayer)
 			}
 		})
 	}
@@ -149,7 +149,8 @@ func TestEvaluateStripsModulePrefix(t *testing.T) {
 
 	require.Len(t, violations, 1)
 	assert.Equal(t, "ui-no-domain", violations[0].RuleName)
-	assert.Equal(t, "domain", violations[0].TargetPkg)
+	assert.Equal(t, "domain", violations[0].TargetLayer)
+	assert.Equal(t, "core/domain/project/model", violations[0].TargetPkg)
 }
 
 func TestEvaluateWithModuleIgnoresExternalImports(t *testing.T) {
@@ -200,8 +201,10 @@ func TestEvaluateViolationFields(t *testing.T) {
 	assert.Equal(t, "no-app", violation.RuleName)
 	assert.Equal(t, "internal/domain/model.go", violation.SourceFile)
 	assert.Equal(t, 10, violation.SourceLine)
-	assert.Equal(t, "domain", violation.SourcePkg)
-	assert.Equal(t, "application", violation.TargetPkg)
+	assert.Equal(t, "internal/domain", violation.SourcePkg)
+	assert.Equal(t, "domain", violation.SourceLayer)
+	assert.Equal(t, "internal/application/service.go", violation.TargetPkg)
+	assert.Equal(t, "application", violation.TargetLayer)
 	assert.Contains(t, violation.Message, "denied")
 }
 
@@ -244,4 +247,56 @@ func TestEvaluateIgnoresAnAmbiguousImportWhenNoRuleCanTouchIt(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
+}
+
+func TestEvaluateReportsThePackageOfAGeneratedSource(t *testing.T) {
+	layers := map[string][]string{
+		"domain":      {"internal/domain/..."},
+		"application": {"internal/application/..."},
+	}
+	rules := []archtest.Rule{{Name: "no-app", Source: "domain", Deny: []string{"application"}}}
+	imports := []archtest.Import{{Path: "internal/application/service", Line: 4}}
+	generated := "bazel-out/darwin_arm64-fastbuild/bin/internal/domain/x.go"
+
+	violations, err := archtest.Evaluate(generated, "domain", imports, layers, rules)
+
+	require.NoError(t, err)
+	require.Len(t, violations, 1)
+	assert.Equal(t, "internal/domain", violations[0].SourcePkg)
+	assert.Equal(t, generated, violations[0].SourceFile)
+}
+
+func TestEvaluateReportsTheRootPackageOfAFileAtTheRoot(t *testing.T) {
+	layers := map[string][]string{
+		"root":        {"*.go"},
+		"application": {"internal/application/..."},
+	}
+	rules := []archtest.Rule{{Name: "no-app", Source: "root", Deny: []string{"application"}}}
+	imports := []archtest.Import{{Path: "internal/application/service", Line: 4}}
+
+	violations, err := archtest.Evaluate("main.go", "root", imports, layers, rules)
+
+	require.NoError(t, err)
+	require.Len(t, violations, 1)
+	assert.Equal(t, ".", violations[0].SourcePkg)
+}
+
+func TestEvaluateTellsApartTwoViolationsBetweenTheSameLayers(t *testing.T) {
+	layers := map[string][]string{
+		"domain":      {"internal/domain/..."},
+		"application": {"internal/application/..."},
+	}
+	rules := []archtest.Rule{{Name: "no-app", Source: "domain", Deny: []string{"application"}}}
+
+	first, err := archtest.Evaluate("internal/domain/order/a.go", "domain", []archtest.Import{{Path: "internal/application/billing", Line: 1}}, layers, rules)
+	require.NoError(t, err)
+	second, err := archtest.Evaluate("internal/domain/user/b.go", "domain", []archtest.Import{{Path: "internal/application/mail", Line: 1}}, layers, rules)
+	require.NoError(t, err)
+
+	require.Len(t, first, 1)
+	require.Len(t, second, 1)
+	assert.Equal(t, first[0].SourceLayer, second[0].SourceLayer)
+	assert.Equal(t, first[0].TargetLayer, second[0].TargetLayer)
+	assert.NotEqual(t, first[0].SourcePkg, second[0].SourcePkg)
+	assert.NotEqual(t, first[0].TargetPkg, second[0].TargetPkg)
 }

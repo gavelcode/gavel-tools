@@ -96,14 +96,16 @@ func toSarifResult(violation Violation) sarifResult {
 			"gavel/v1": fingerprintFor(violation),
 		},
 		Properties: sarifProperties{
-			SourcePkg: violation.SourcePkg,
-			TargetPkg: violation.TargetPkg,
+			SourcePkg:   violation.SourcePkg,
+			TargetPkg:   violation.TargetPkg,
+			SourceLayer: violation.SourceLayer,
+			TargetLayer: violation.TargetLayer,
 		},
 	}
 }
 
 func fingerprintFor(v Violation) string {
-	input := fmt.Sprintf("archtest:%s:%s:%s", v.RuleName, v.SourceFile, v.TargetPkg)
+	input := fmt.Sprintf("archtest:%s:%s:%s", v.RuleName, v.SourceFile, v.TargetLayer)
 	hash := sha256.Sum256([]byte(input))
 	return fmt.Sprintf("%x", hash[:16])
 }
@@ -169,6 +171,8 @@ type sarifRegion struct {
 }
 
 type sarifProperties struct {
-	SourcePkg string `json:"sourcePkg"`
-	TargetPkg string `json:"targetPkg"`
+	SourcePkg   string `json:"sourcePkg"`
+	TargetPkg   string `json:"targetPkg"`
+	SourceLayer string `json:"sourceLayer"`
+	TargetLayer string `json:"targetLayer"`
 }
