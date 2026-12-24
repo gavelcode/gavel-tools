@@ -1,0 +1,58 @@
+package dddcheck_test
+
+import (
+	"math/rand"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/gavelcode/gavel-tools/lint/dddcheck"
+	"github.com/gavelcode/gavel-tools/lint/sarif"
+)
+
+func busyTree() []dddcheck.File {
+	files := []dddcheck.File{
+		messageFile("Command", rawField("ProjectID"), rawField("OwnerIds")),
+		queryDeclaring("Query"),
+		importing(queryPackage+"handler.go", "core/casefile/domain/aggregates/casefile", "core/casefile/domain/repositories"),
+		importing("core/casefile/application/open/handler.go", "core/iam/domain/aggregates/user", "core/iam/domain/aggregates/role"),
+		importing("core/platform/http/router.go", "core/iam/application/getuser", "core/casefile/application/open"),
+		queryingSQL("core/casefile/infrastructure/repository/repository.go", "iam_users", "mystery", "audit.events"),
+		queryingSQL("core/casefile/infrastructure/repository/other.go", "iam_users", "mystery"),
+		aggregateWith(setter("MarkFresh", dddcheck.AssignedFromConstant), returning("Items", "items"), returning("Labels", "labels")),
+		publicFieldFile("core/casefile/domain/aggregates/legacy/plate.go"),
+		publicFieldFile("core/iam/domain/aggregates/legacy/plate.go"),
+		serviceWith(callingOn(repositoriesDirectory, "Casefiles", 14, "Save", "Delete")),
+	}
+	for index := range 12 {
+		files = append(files, importing("core/casefile/application/many"+string(rune('a'+index))+"/handler.go", "core/iam/domain/aggregates/user"))
+	}
+	return files
+}
+
+func rendered(config dddcheck.Config, files []dddcheck.File) []byte {
+	return dddcheck.RenderSARIF(dddcheck.Check(config, files), sarif.Successful())
+}
+
+func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
+	files := busyTree()
+	expected := rendered(contextConfig(), files)
+	require.Contains(t, string(expected), "D14-foreign-table")
+
+	for seed := range int64(25) {
+		shuffled := append([]dddcheck.File(nil), files...)
+		rand.New(rand.NewSource(seed)).Shuffle(len(shuffled), func(left, right int) { shuffled[left], shuffled[right] = shuffled[right], shuffled[left] })
+
+		assert.Equal(t, string(expected), string(rendered(contextConfig(), shuffled)), "seed %d", seed)
+	}
+}
+
+func TestTheReportDoesNotDependOnTheOrderOfTheContexts(t *testing.T) {
+	files := busyTree()
+	expected := rendered(contextConfig(), files)
+	reversed := contextConfig()
+	reversed.Contexts = []dddcheck.Context{reversed.Contexts[1], reversed.Contexts[0]}
+
+	assert.Equal(t, string(expected), string(rendered(reversed, files)))
+}

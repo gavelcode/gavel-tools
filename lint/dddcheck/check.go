@@ -2,8 +2,12 @@ package dddcheck
 
 import (
 	"cmp"
-	"path"
 	"slices"
+)
+
+const (
+	queryMessage   = "Query"
+	commandMessage = "Command"
 )
 
 const (
@@ -16,6 +20,14 @@ const (
 	RuleFreeFunction      = "D7-free-function"
 	RuleRawFactoryParam   = "D8-raw-factory-parameter"
 	RuleSerialisationUsed = "D9-serde-in-domain"
+	RuleRawIdentity       = "D10-raw-identity"
+	RuleQueryLoadsRoots   = "D11-query-loads-aggregates"
+	RuleForeignContext    = "D12-foreign-context"
+	RuleContextInShared   = "D13-context-in-shared-code"
+	RuleForeignTable      = "D14-foreign-table"
+	RuleAggregateSetter   = "D15-aggregate-setter"
+	RuleServicePersists   = "D16-service-persists"
+	RuleExposedCollection = "D17-exposed-collection"
 )
 
 type Finding struct {
@@ -42,43 +54,76 @@ func rules() []rule {
 		{RuleFreeFunction, checkFreeFunctions},
 		{RuleRawFactoryParam, checkRawFactoryParameters},
 		{RuleSerialisationUsed, checkSerialisation},
+		{RuleAggregateSetter, checkAggregateSetters},
+		{RuleServicePersists, checkServicePersistence},
+		{RuleExposedCollection, checkExposedCollections},
+	}
+}
+
+type fileRule struct {
+	id    string
+	check func(checking checkContext, source File) []Finding
+}
+
+func fileRules() []fileRule {
+	return []fileRule{
+		{RuleRawIdentity, checkRawIdentity},
+		{RuleQueryLoadsRoots, checkQueryLoads},
+		{RuleForeignContext, checkForeignContext},
+		{RuleContextInShared, checkContextInSharedCode},
+		{RuleForeignTable, checkForeignTables},
 	}
 }
 
 func knownRule(id string) bool {
-	return slices.ContainsFunc(rules(), func(candidate rule) bool { return candidate.id == id })
+	return slices.ContainsFunc(rules(), func(candidate rule) bool { return candidate.id == id }) ||
+		slices.ContainsFunc(fileRules(), func(candidate fileRule) bool { return candidate.id == id })
 }
 
 func Check(config Config, files []File) []Finding {
 	if !config.Enabled() {
 		return nil
 	}
-	checking := checkContext{config: config, types: indexTypes(config, files)}
+	checking := newCheckContext(config, files)
 	var findings []Finding
 	for _, source := range files {
-		domainScope, inDomain := config.classify(source.Path)
-		if !inDomain {
-			continue
-		}
-		for _, candidate := range rules() {
-			if config.disabled(candidate.id) {
-				continue
-			}
+		findings = append(findings, checkDomainFile(checking, source)...)
+		findings = append(findings, checkAnyFile(checking, source)...)
+	}
+	slices.SortStableFunc(findings, compareFindings)
+	return config.withoutAllowed(findings)
+}
+
+func checkDomainFile(checking checkContext, source File) []Finding {
+	domainScope, inDomain := checking.config.classify(source.Path)
+	if !inDomain {
+		return nil
+	}
+	var findings []Finding
+	for _, candidate := range rules() {
+		if !checking.config.disabled(candidate.id) {
 			findings = append(findings, candidate.check(checking, domainScope, source)...)
 		}
 	}
-	slices.SortStableFunc(findings, compareFindings)
+	return findings
+}
+
+func checkAnyFile(checking checkContext, source File) []Finding {
+	var findings []Finding
+	for _, candidate := range fileRules() {
+		if !checking.config.disabled(candidate.id) {
+			findings = append(findings, candidate.check(checking, source)...)
+		}
+	}
 	return findings
 }
 
 func compareFindings(leftFinding, rightFinding Finding) int {
-	if byPath := cmp.Compare(leftFinding.Path, rightFinding.Path); byPath != 0 {
-		return byPath
-	}
-	if byLine := cmp.Compare(leftFinding.Line, rightFinding.Line); byLine != 0 {
-		return byLine
-	}
-	return cmp.Compare(leftFinding.Rule, rightFinding.Rule)
+	return cmp.Or(
+		cmp.Compare(leftFinding.Path, rightFinding.Path),
+		cmp.Compare(leftFinding.Line, rightFinding.Line),
+		cmp.Compare(leftFinding.Rule, rightFinding.Rule),
+	)
 }
 
 func finding(ruleID string, source File, line int, symbol, message string) Finding {
@@ -86,8 +131,41 @@ func finding(ruleID string, source File, line int, symbol, message string) Findi
 }
 
 type checkContext struct {
-	config Config
-	types  typeIndex
+	config   Config
+	types    typeIndex
+	packages map[string]messageKinds
+	owners   map[string]string
+}
+
+type messageKinds struct {
+	query   bool
+	command bool
+}
+
+func newCheckContext(config Config, files []File) checkContext {
+	return checkContext{
+		config:   config,
+		types:    indexTypes(config, files),
+		packages: indexMessages(config, files),
+		owners:   config.tableOwners(),
+	}
+}
+
+func indexMessages(config Config, files []File) map[string]messageKinds {
+	index := map[string]messageKinds{}
+	for _, source := range files {
+		directory := directoryOf(source.Path)
+		if !matchesAny(directory, config.Application) {
+			continue
+		}
+		kinds := index[directory]
+		for _, declared := range source.Types {
+			kinds.query = kinds.query || declared.Name == queryMessage
+			kinds.command = kinds.command || declared.Name == commandMessage
+		}
+		index[directory] = kinds
+	}
+	return index
 }
 
 type typeKey struct {
@@ -110,7 +188,7 @@ func indexTypes(config Config, files []File) typeIndex {
 			continue
 		}
 		for _, declared := range source.Types {
-			index[typeKey{directory: path.Dir(source.Path), name: declared.Name}] = indexedType{declared: declared, role: domainScope.role}
+			index[typeKey{directory: directoryOf(source.Path), name: declared.Name}] = indexedType{declared: declared, role: domainScope.role}
 		}
 	}
 	return index
