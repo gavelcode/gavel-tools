@@ -185,6 +185,29 @@ the `aggregates`, `valueobjects` or `services` roles. The keys are in
 The report is deterministic: findings are ordered by path, line and rule, contexts
 by name, and `lint/dddcheck/determinism_test.go` shuffles the input to prove it.
 
+### What archtest refuses in its configuration
+
+`.gavel/architecture.yml` is decoded strictly, so a mistake fails the run instead
+of leaving a configuration that checks nothing.
+
+- **An unknown key.** `deny_rules:` for `rules:` or `detect_cycle:` for
+  `detect_cycles:` used to leave layers without rules, and everything passed.
+  The error names the key and its line. The `ddd:` section is validated by
+  dddcheck, not by archtest.
+- **A rule without `name`, `source` or `deny`.** A missing name produced findings
+  with an empty `ruleId`, which the platform rejects; a missing or empty `deny`
+  produced a rule that could never fire; a missing source was already refused,
+  but with a message about an undefined layer `""`.
+- **dddcheck reads the same file** and refuses the same unknown top-level keys
+  (the list is `archtest.KnownTopLevelKeys`), because a misspelt `ddd:` would
+  otherwise read as "no domain declared" and report nothing.
+- **`generic.no_circular_deps`** is an alias of `detect_cycles` in every file, not
+  only in `version: 1` files.
+- **With `detect_cycles` on, every layer counts for ambiguity.** A path that two
+  layers claim equally is an error even when no rule names either of them, since
+  the dependency list needs a layer for every import. The SARIF property it
+  enables is described in [the SARIF boundary](sarif-boundary.md#layer-dependencies-archtest).
+
 ### How archtest resolves layers
 
 Layer patterns in `.gavel/architecture.yml` are matched against the package or
