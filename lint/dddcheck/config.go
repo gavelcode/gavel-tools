@@ -10,6 +10,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/gavelcode/gavel-tools/lint/archtest"
 )
 
 var ErrInvalidConfig = errors.New("invalid ddd config")
@@ -134,12 +136,15 @@ func LoadConfig(path string) (Config, error) {
 	return parseConfig(data)
 }
 
-func parseConfig(data []byte) (Config, error) {
+func parseConfig(source []byte) (Config, error) {
 	var document struct {
 		DDD yaml.Node `yaml:"ddd"`
 	}
-	if err := yaml.Unmarshal(data, &document); err != nil {
+	if err := yaml.Unmarshal(source, &document); err != nil {
 		return Config{}, fmt.Errorf("parse YAML: %w", err)
+	}
+	if err := rejectUnknownTopLevelKeys(source); err != nil {
+		return Config{}, err
 	}
 	if document.DDD.Kind == 0 {
 		return Config{}, nil
@@ -149,6 +154,22 @@ func parseConfig(data []byte) (Config, error) {
 		return Config{}, err
 	}
 	return buildConfig(parsed)
+}
+
+func rejectUnknownTopLevelKeys(source []byte) error {
+	var root yaml.Node
+	if err := yaml.Unmarshal(source, &root); err != nil || len(root.Content) == 0 || root.Content[0].Kind != yaml.MappingNode {
+		return nil
+	}
+	known := archtest.KnownTopLevelKeys()
+	pairs := root.Content[0].Content
+	for position := 0; position+1 < len(pairs); position += 2 {
+		key := pairs[position]
+		if !slices.Contains(known, key.Value) {
+			return fmt.Errorf("%w: line %d: key %q is not read by archtest or dddcheck", ErrInvalidConfig, key.Line, key.Value)
+		}
+	}
+	return nil
 }
 
 func decodeStrict(node *yaml.Node) (section, error) {
