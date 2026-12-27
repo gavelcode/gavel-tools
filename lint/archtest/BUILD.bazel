@@ -19,6 +19,7 @@ go_library(
 go_test(
     name = "archtest_test",
     srcs = [
+        "config_strict_test.go",
         "config_test.go",
         "evaluate_test.go",
         "layer_test.go",
