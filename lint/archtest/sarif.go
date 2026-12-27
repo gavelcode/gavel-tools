@@ -18,10 +18,6 @@ const (
 	filePermission = 0o644
 )
 
-func WriteSARIFWithInvocation(reportPath, toolName string, violations []Violation, invocation sarif.Invocation) error {
-	return writeSARIF(reportPath, toolName, violations, nil, invocation)
-}
-
 func WriteReport(reportPath, toolName string, report *Report, invocation sarif.Invocation) error {
 	return writeSARIF(reportPath, toolName, report.violations, report.layerDependencies(), invocation)
 }

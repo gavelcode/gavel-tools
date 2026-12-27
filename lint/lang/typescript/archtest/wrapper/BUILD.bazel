@@ -13,7 +13,10 @@ go_library(
 
 go_test(
     name = "wrapper_test",
-    srcs = ["main_test.go"],
+    srcs = [
+        "layerdeps_test.go",
+        "main_test.go",
+    ],
     embed = [":wrapper"],
     deps = [
         "//lint/archtest",

@@ -25,10 +25,6 @@ type Violation struct {
 	Message     string
 }
 
-func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule, modulePrefix string) ([]Violation, error) {
-	return Evaluate(sourceFile, sourceLayer, stripModulePrefix(imports, modulePrefix), layers, rules)
-}
-
 func stripModulePrefix(imports []Import, modulePrefix string) []Import {
 	if modulePrefix == "" {
 		return imports

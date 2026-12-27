@@ -136,14 +136,14 @@ func TestEvaluateStripsModulePrefix(t *testing.T) {
 		{Path: "github.com/usegavel/gavel/core/domain/project/model", Line: 5},
 	}
 
-	violations, err := archtest.EvaluateWithModule(
+	analysis, err := archtest.Analyze(
 		"core/userinterface/api/v1/server/casefile/handler.go",
 		"userinterface",
 		imports,
-		layers,
-		rules,
+		archtest.Config{Layers: layers, Rules: rules},
 		"github.com/usegavel/gavel",
 	)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 
@@ -153,7 +153,7 @@ func TestEvaluateStripsModulePrefix(t *testing.T) {
 	assert.Equal(t, "core/domain/project/model", violations[0].TargetPkg)
 }
 
-func TestEvaluateWithModuleIgnoresExternalImports(t *testing.T) {
+func TestAnalyzeIgnoresExternalImports(t *testing.T) {
 	layers := map[string][]string{
 		"domain": {"core/domain/..."},
 	}
@@ -165,18 +165,17 @@ func TestEvaluateWithModuleIgnoresExternalImports(t *testing.T) {
 		{Path: "fmt", Line: 1},
 	}
 
-	violations, err := archtest.EvaluateWithModule(
+	analysis, err := archtest.Analyze(
 		"core/domain/model.go",
 		"domain",
 		imports,
-		layers,
-		rules,
+		archtest.Config{Layers: layers, Rules: rules},
 		"github.com/usegavel/gavel",
 	)
 
 	require.NoError(t, err)
 
-	assert.Empty(t, violations)
+	assert.Empty(t, analysis.Violations)
 }
 
 func TestEvaluateViolationFields(t *testing.T) {
@@ -224,7 +223,7 @@ func TestEvaluateFailsOnAnImportClaimedEquallyByTwoLayers(t *testing.T) {
 	assert.Empty(t, violations)
 }
 
-func TestEvaluateWithModuleFailsOnAnAmbiguousImportToo(t *testing.T) {
+func TestAnalyzeFailsOnAnAmbiguousImportToo(t *testing.T) {
 	layers := map[string][]string{
 		"contexts":       {"core/casefile/..."},
 		"domain":         {"core/**/domain/..."},
@@ -233,7 +232,7 @@ func TestEvaluateWithModuleFailsOnAnAmbiguousImportToo(t *testing.T) {
 	rules := []archtest.Rule{{Name: "domain-imports-nothing", Source: "infrastructure", Deny: []string{"domain"}}}
 	imports := []archtest.Import{{Path: "example.test/app/core/casefile/domain/aggregates", Line: 7}}
 
-	_, err := archtest.EvaluateWithModule("core/iam/infrastructure/x.go", "infrastructure", imports, layers, rules, "example.test/app")
+	_, err := archtest.Analyze("core/iam/infrastructure/x.go", "infrastructure", imports, archtest.Config{Layers: layers, Rules: rules}, "example.test/app")
 
 	require.ErrorIs(t, err, archtest.ErrAmbiguousLayer)
 }

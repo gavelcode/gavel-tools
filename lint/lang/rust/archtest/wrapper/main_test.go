@@ -163,7 +163,8 @@ func TestEvaluateFile_SkipsUnmatchedLayer(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile(file, cfg, resolver{})
+	analysis, err := evaluateFile(file, cfg, resolver{})
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -184,7 +185,8 @@ func TestEvaluateFile_MatchedLayerNoViolation(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile("src/domain/handler.rs", cfg, resolver{})
+	analysis, err := evaluateFile("src/domain/handler.rs", cfg, resolver{})
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -206,7 +208,8 @@ func TestEvaluateFile_MatchedLayerWithViolation(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile("src/domain/handler.rs", cfg, resolver{})
+	analysis, err := evaluateFile("src/domain/handler.rs", cfg, resolver{})
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.NotEmpty(t, violations)
@@ -223,7 +226,8 @@ func TestEvaluateFile_ParseError(t *testing.T) {
 		Rules: []archtest.Rule{},
 	}
 
-	_, err := evaluateFile("src/domain/nonexistent.rs", cfg, resolver{})
+	analysis, err := evaluateFile("src/domain/nonexistent.rs", cfg, resolver{})
+	_ = analysis.Violations
 
 	require.Error(t, err)
 }
@@ -649,7 +653,8 @@ func TestEvaluateFile_CrossCrateViolation(t *testing.T) {
 		crates: map[string]string{"floridas_customer_postgres": "core/customer/infrastructure/postgres"},
 	}
 
-	violations, err := evaluateFile("core/customer/domain/src/lib.rs", cfg, res)
+	analysis, err := evaluateFile("core/customer/domain/src/lib.rs", cfg, res)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.Len(t, violations, 1)
@@ -670,7 +675,8 @@ func TestEvaluateFile_DuplicateImportsReportedOnce(t *testing.T) {
 		Rules: []archtest.Rule{{Name: "r", Source: "domain", Deny: []string{"infra"}}},
 	}
 
-	violations, err := evaluateFile("src/domain/h.rs", cfg, resolver{})
+	analysis, err := evaluateFile("src/domain/h.rs", cfg, resolver{})
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Len(t, violations, 1)
@@ -747,7 +753,8 @@ func TestEvaluateFile_RootLevelTypesReportedOnce(t *testing.T) {
 	}
 	res := resolver{crates: map[string]string{"customer_postgres": "core/customer/infrastructure/postgres"}}
 
-	violations, err := evaluateFile("core/customer/domain/src/lib.rs", cfg, res)
+	analysis, err := evaluateFile("core/customer/domain/src/lib.rs", cfg, res)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Len(t, violations, 1)

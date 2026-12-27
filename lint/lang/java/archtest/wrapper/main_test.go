@@ -56,7 +56,7 @@ func TestExecute_RunError(t *testing.T) {
 func TestExecute_Success(t *testing.T) {
 	dir := t.TempDir()
 	chdir(t, dir)
-	configContent := "layers:\n  domain:\n    - src/main/java/**/domain/...\nrules:\n  - name: test-rule\n    source: domain\n    deny: []\n"
+	configContent := "layers:\n  domain:\n    - src/main/java/**/domain/...\n  infra:\n    - src/main/java/**/infra/...\nrules:\n  - name: test-rule\n    source: domain\n    deny: [infra]\n"
 	configPath := filepath.Join(dir, "architecture.yml")
 	require.NoError(t, os.WriteFile(configPath, []byte(configContent), 0o644))
 	srcDir := filepath.Join(dir, "src", "main", "java", "com", "example", "domain")
@@ -169,7 +169,8 @@ func TestEvaluateFile_SkipsUnmatchedLayer(t *testing.T) {
 		Rules:  []archtest.Rule{{Name: "test", Source: "domain", Deny: []string{"infra"}}},
 	}
 
-	violations, err := evaluateFile(javaFile, cfg)
+	analysis, err := evaluateFile(javaFile, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -192,7 +193,8 @@ func TestEvaluateFile_MatchedLayerNoViolation(t *testing.T) {
 	}
 	relPath := "src/main/java/com/example/application/Service.java"
 
-	violations, err := evaluateFile(relPath, cfg)
+	analysis, err := evaluateFile(relPath, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -214,7 +216,8 @@ func TestEvaluateFile_MatchedLayerWithViolation(t *testing.T) {
 	}
 	relPath := "src/main/java/com/example/domain/Order.java"
 
-	violations, err := evaluateFile(relPath, cfg)
+	analysis, err := evaluateFile(relPath, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.NotEmpty(t, violations)
@@ -230,7 +233,8 @@ func TestEvaluateFile_ParseError(t *testing.T) {
 		Rules:  []archtest.Rule{},
 	}
 
-	_, err := evaluateFile("src/main/java/com/example/domain/Missing.java", cfg)
+	analysis, err := evaluateFile("src/main/java/com/example/domain/Missing.java", cfg)
+	_ = analysis.Violations
 
 	require.Error(t, err)
 }
@@ -490,7 +494,8 @@ func TestEvaluateFile_MultiModuleCrossModuleImportIsReported(t *testing.T) {
 		Rules: []archtest.Rule{{Name: "users-domain-no-platform-app", Source: "users-domain", Deny: []string{"platform-app"}}},
 	}
 
-	violations, err := evaluateFile(source, cfg)
+	analysis, err := evaluateFile(source, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.Len(t, violations, 1)
@@ -510,7 +515,8 @@ func TestEvaluateFile_MultiModuleWildcardPatternsReportCrossModuleImport(t *test
 		Rules: []archtest.Rule{{Name: "r", Source: "users-domain", Deny: []string{"platform-app"}}},
 	}
 
-	violations, err := evaluateFile(source, cfg)
+	analysis, err := evaluateFile(source, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Len(t, violations, 1)
@@ -542,7 +548,8 @@ func TestEvaluateFile_LegacyPathPrefixedPatternsStillDenyImports(t *testing.T) {
 	source := writeJava(t, root, "core/src/main/java/com/rutiva/club/domain/model/Club.java",
 		"package com.rutiva.club.domain.model;\n\nimport com.rutiva.club.infrastructure.Repo;\n")
 
-	violations, err := evaluateFile(source, legacyRutivaConfig())
+	analysis, err := evaluateFile(source, legacyRutivaConfig())
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.Len(t, violations, 1)
@@ -557,9 +564,11 @@ func TestEvaluateFile_LegacyPathPrefixedPatternsStillAllowImports(t *testing.T) 
 	server := writeJava(t, root, "apps/server/src/main/java/com/rutiva/server/Main.java",
 		"package com.rutiva.server;\n\nimport com.rutiva.club.domain.model.Club;\nimport com.rutiva.club.infrastructure.Repo;\n")
 
-	domainViolations, err := evaluateFile(domain, legacyRutivaConfig())
+	analysis, err := evaluateFile(domain, legacyRutivaConfig())
+	domainViolations := analysis.Violations
 	require.NoError(t, err)
-	serverViolations, err := evaluateFile(server, legacyRutivaConfig())
+	analysis, err = evaluateFile(server, legacyRutivaConfig())
+	serverViolations := analysis.Violations
 	require.NoError(t, err)
 
 	assert.Empty(t, domainViolations)
