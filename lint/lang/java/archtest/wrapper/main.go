@@ -62,43 +62,43 @@ func run(configPath, outputPath string, files []string) error {
 		return fmt.Errorf("invalid config: %w", err)
 	}
 
-	var allViolations []archtest.Violation
+	report := archtest.NewReport(config)
 	var failures []string
 	for _, sourceFile := range files {
-		violations, err := evaluateFile(sourceFile, config)
+		analysis, err := evaluateFile(sourceFile, config)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("could not analyze %s: %v", sourceFile, err))
 			continue
 		}
-		allViolations = append(allViolations, violations...)
+		report.Add(analysis)
 	}
 
 	invocation := sarif.Successful()
 	if len(failures) > 0 {
 		invocation = sarif.Failed(failures...)
 	}
-	if err := archtest.WriteSARIFWithInvocation(outputPath, "gavel-archtest-java", allViolations, invocation); err != nil {
+	if err := archtest.WriteReport(outputPath, "gavel-archtest-java", report, invocation); err != nil {
 		return fmt.Errorf("write sarif: %w", err)
 	}
 	return nil
 }
 
-func evaluateFile(sourceFile string, config archtest.Config) ([]archtest.Violation, error) {
-	layers := packageSpaceLayers(config.Layers)
-	layer, err := archtest.ResolveLayer(packagePath(filepath.Dir(sourceFile)), layers, config.Rules)
+func evaluateFile(sourceFile string, config archtest.Config) (archtest.Analysis, error) {
+	config.Layers = packageSpaceLayers(config.Layers)
+	layer, err := config.ResolveLayer(packagePath(filepath.Dir(sourceFile)))
 	if err != nil {
-		return nil, err
+		return archtest.Analysis{}, err
 	}
 	if layer == "" {
-		return nil, nil
+		return archtest.Analysis{}, nil
 	}
 
 	imports, err := parseJavaImports(sourceFile)
 	if err != nil {
-		return nil, err
+		return archtest.Analysis{}, err
 	}
 
-	return archtest.Evaluate(sourceFile, layer, imports, layers, config.Rules)
+	return archtest.Analyze(sourceFile, layer, imports, config, "")
 }
 
 func validateLayers(layers map[string][]string) error {

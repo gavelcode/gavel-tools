@@ -14,7 +14,9 @@ import (
 )
 
 func writeSARIF(path, toolName string, violations []archtest.Violation) error {
-	return archtest.WriteSARIFWithInvocation(path, toolName, violations, sarif.Successful())
+	report := archtest.NewReport(archtest.Config{})
+	report.Add(archtest.Analysis{Violations: violations})
+	return archtest.WriteReport(path, toolName, report, sarif.Successful())
 }
 
 func TestWriteSARIF(t *testing.T) {

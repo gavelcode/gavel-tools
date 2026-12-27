@@ -39,3 +39,22 @@ side.
 
 For a tool gavel-tools does not wrap, write a [bridge](bridge.md) instead: an aspect
 returning the same output group through a stable API.
+
+## Layer dependencies (archtest)
+
+With `detect_cycles: true` (or its alias `generic.no_circular_deps`) every
+archtest report carries `layerDependencies` in the `properties` of its run: the
+imports that go from one layer to another, denied or not, one entry per pair of
+packages with the first file and line, in a stable order. The fields are those of
+`LayerDependency` in `lint/archtest/analyze.go`.
+
+- **Why the aspect does not decide.** An aspect sees one target, and a cycle
+  between layers needs the imports of all of them (`a1` imports `b1` in one
+  target, `b2` imports `a2` in another). archtest reports what it sees and the
+  consumer, which holds every report, builds the graph and decides.
+- **An empty list is not an absent property.** `[]` means the target was looked
+  at and had no cross-layer import; no property means `detect_cycles` was off and
+  the report is the same as before.
+- **"First" is deterministic.** The entry of a pair keeps the lowest file path and
+  line, whatever order the files arrived in, so the same sources give the same
+  bytes.

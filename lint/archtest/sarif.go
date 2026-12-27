@@ -18,7 +18,11 @@ const (
 	filePermission = 0o644
 )
 
-func WriteSARIFWithInvocation(reportPath, toolName string, violations []Violation, invocation sarif.Invocation) error {
+func WriteReport(reportPath, toolName string, report *Report, invocation sarif.Invocation) error {
+	return writeSARIF(reportPath, toolName, report.violations, report.layerDependencies(), invocation)
+}
+
+func writeSARIF(reportPath, toolName string, violations []Violation, dependencies []sarifLayerDependency, invocation sarif.Invocation) error {
 	rules := collectRuleDescriptors(violations)
 	results := buildResults(violations)
 
@@ -35,6 +39,7 @@ func WriteSARIFWithInvocation(reportPath, toolName string, violations []Violatio
 				},
 				Results:     results,
 				Invocations: []sarif.Invocation{invocation},
+				Properties:  runPropertiesFor(dependencies),
 			},
 		},
 	}
@@ -53,6 +58,13 @@ func WriteSARIFWithInvocation(reportPath, toolName string, violations []Violatio
 	}
 
 	return nil
+}
+
+func runPropertiesFor(dependencies []sarifLayerDependency) *sarifRunProperties {
+	if dependencies == nil {
+		return nil
+	}
+	return &sarifRunProperties{LayerDependencies: dependencies}
 }
 
 func collectRuleDescriptors(violations []Violation) []sarifRuleDescriptor {
@@ -117,9 +129,23 @@ type sarifLog struct {
 }
 
 type sarifRun struct {
-	Tool        sarifTool          `json:"tool"`
-	Results     []sarifResult      `json:"results"`
-	Invocations []sarif.Invocation `json:"invocations,omitempty"`
+	Tool        sarifTool           `json:"tool"`
+	Results     []sarifResult       `json:"results"`
+	Invocations []sarif.Invocation  `json:"invocations,omitempty"`
+	Properties  *sarifRunProperties `json:"properties,omitempty"`
+}
+
+type sarifRunProperties struct {
+	LayerDependencies []sarifLayerDependency `json:"layerDependencies"`
+}
+
+type sarifLayerDependency struct {
+	SourceLayer string `json:"sourceLayer"`
+	TargetLayer string `json:"targetLayer"`
+	SourcePkg   string `json:"sourcePkg"`
+	TargetPkg   string `json:"targetPkg"`
+	File        string `json:"file"`
+	Line        int    `json:"line"`
 }
 
 type sarifTool struct {

@@ -60,43 +60,43 @@ func run(configPath, outputPath, modulePrefix string, files []string) error {
 		modulePrefix = detectModulePrefix()
 	}
 
-	var allViolations []archtest.Violation
+	report := archtest.NewReport(config)
 	var failures []string
 	for _, sourceFile := range files {
-		violations, err := evaluateFile(sourceFile, config, modulePrefix)
+		analysis, err := evaluateFile(sourceFile, config, modulePrefix)
 		if err != nil {
 			failures = append(failures, fmt.Sprintf("could not analyze %s: %v", sourceFile, err))
 			continue
 		}
-		allViolations = append(allViolations, violations...)
+		report.Add(analysis)
 	}
 
 	invocation := sarif.Successful()
 	if len(failures) > 0 {
 		invocation = sarif.Failed(failures...)
 	}
-	if err := archtest.WriteSARIFWithInvocation(outputPath, "gavel-archtest", allViolations, invocation); err != nil {
+	if err := archtest.WriteReport(outputPath, "gavel-archtest", report, invocation); err != nil {
 		return fmt.Errorf("write sarif: %w", err)
 	}
 	return nil
 }
 
-func evaluateFile(sourceFile string, config archtest.Config, modulePrefix string) ([]archtest.Violation, error) {
+func evaluateFile(sourceFile string, config archtest.Config, modulePrefix string) (archtest.Analysis, error) {
 	pkgDir := filepath.Dir(sourceFile)
-	layer, err := archtest.ResolveLayer(pkgDir, config.Layers, config.Rules)
+	layer, err := config.ResolveLayer(pkgDir)
 	if err != nil {
-		return nil, err
+		return archtest.Analysis{}, err
 	}
 	if layer == "" {
-		return nil, nil
+		return archtest.Analysis{}, nil
 	}
 
 	imports, err := parseGoImports(sourceFile)
 	if err != nil {
-		return nil, err
+		return archtest.Analysis{}, err
 	}
 
-	return archtest.EvaluateWithModule(sourceFile, layer, imports, config.Layers, config.Rules, modulePrefix)
+	return archtest.Analyze(sourceFile, layer, imports, config, modulePrefix)
 }
 
 func detectModulePrefix() string {

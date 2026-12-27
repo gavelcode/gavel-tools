@@ -151,7 +151,8 @@ func TestEvaluateFile_SkipsUnmatchedLayer(t *testing.T) {
 		Rules:  []archtest.Rule{{Name: "domain-isolation", Source: "domain", Deny: []string{"infra"}}},
 	}
 
-	violations, err := evaluateFile(file, cfg, "")
+	analysis, err := evaluateFile(file, cfg, "")
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -172,7 +173,8 @@ func TestEvaluateFile_MatchedLayerNoViolation(t *testing.T) {
 		Rules: []archtest.Rule{{Name: "domain-no-infra", Source: "domain", Deny: []string{"infra"}}},
 	}
 
-	violations, err := evaluateFile("internal/domain/order.go", cfg, "")
+	analysis, err := evaluateFile("internal/domain/order.go", cfg, "")
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -184,7 +186,8 @@ func TestEvaluateFile_ParseError(t *testing.T) {
 		Rules:  []archtest.Rule{},
 	}
 
-	_, err := evaluateFile("internal/domain/missing.go", cfg, "")
+	analysis, err := evaluateFile("internal/domain/missing.go", cfg, "")
+	_ = analysis.Violations
 
 	require.Error(t, err)
 }

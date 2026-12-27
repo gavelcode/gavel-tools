@@ -163,7 +163,8 @@ func TestEvaluateFile_SkipsUnmatchedLayer(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile(file, cfg)
+	analysis, err := evaluateFile(file, cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -184,7 +185,8 @@ func TestEvaluateFile_MatchedLayerNoViolation(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile("src/domain/handler.py", cfg)
+	analysis, err := evaluateFile("src/domain/handler.py", cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	assert.Empty(t, violations)
@@ -206,7 +208,8 @@ func TestEvaluateFile_MatchedLayerWithViolation(t *testing.T) {
 		},
 	}
 
-	violations, err := evaluateFile("src/domain/handler.py", cfg)
+	analysis, err := evaluateFile("src/domain/handler.py", cfg)
+	violations := analysis.Violations
 
 	require.NoError(t, err)
 	require.NotEmpty(t, violations)
@@ -223,7 +226,8 @@ func TestEvaluateFile_ParseError(t *testing.T) {
 		Rules: []archtest.Rule{},
 	}
 
-	_, err := evaluateFile("src/domain/nonexistent.py", cfg)
+	analysis, err := evaluateFile("src/domain/nonexistent.py", cfg)
+	_ = analysis.Violations
 
 	require.Error(t, err)
 }

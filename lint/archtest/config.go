@@ -1,9 +1,13 @@
 package archtest
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
+	"reflect"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -29,6 +33,7 @@ type configDTO struct {
 	Rules        []ruleDTO           `yaml:"rules"`
 	DetectCycles bool                `yaml:"detect_cycles"`
 	Generic      genericDTO          `yaml:"generic"`
+	DDD          yaml.Node           `yaml:"ddd"`
 }
 
 type ruleDTO struct {
@@ -39,6 +44,15 @@ type ruleDTO struct {
 
 type genericDTO struct {
 	NoCyclicalDeps bool `yaml:"no_circular_deps"`
+}
+
+func KnownTopLevelKeys() []string {
+	configType := reflect.TypeFor[configDTO]()
+	keys := make([]string, 0, configType.NumField())
+	for position := range configType.NumField() {
+		keys = append(keys, configType.Field(position).Tag.Get("yaml"))
+	}
+	return keys
 }
 
 func LoadConfig(path string) (Config, error) {
@@ -52,29 +66,23 @@ func LoadConfig(path string) (Config, error) {
 
 func parseConfig(data []byte) (Config, error) {
 	var parsedConfig configDTO
-	if err := yaml.Unmarshal(data, &parsedConfig); err != nil {
-		return Config{}, fmt.Errorf("parse YAML: %w", err)
+	decoder := yaml.NewDecoder(bytes.NewReader(data))
+	decoder.KnownFields(true)
+	if err := decoder.Decode(&parsedConfig); err != nil && !errors.Is(err, io.EOF) {
+		return Config{}, fmt.Errorf("%w: %w", ErrInvalidConfig, err)
 	}
 
 	if len(parsedConfig.Layers) == 0 {
 		return Config{}, fmt.Errorf("%w: at least one layer is required", ErrInvalidConfig)
 	}
 
-	if isV1(parsedConfig) {
-		return buildV1Config(parsedConfig)
-	}
-
-	return buildV2Config(parsedConfig)
+	return buildConfig(parsedConfig)
 }
 
-func isV1(parsedConfig configDTO) bool {
-	return parsedConfig.Version == 1 && parsedConfig.Module != ""
-}
-
-func buildV1Config(parsedConfig configDTO) (Config, error) {
+func buildConfig(parsedConfig configDTO) (Config, error) {
 	rules := make([]Rule, 0, len(parsedConfig.Rules))
-	for _, ruleEntry := range parsedConfig.Rules {
-		if err := validateRuleReferences(ruleEntry, parsedConfig.Layers); err != nil {
+	for position, ruleEntry := range parsedConfig.Rules {
+		if err := validateRule(position, ruleEntry, parsedConfig.Layers); err != nil {
 			return Config{}, err
 		}
 		rules = append(rules, Rule{
@@ -87,28 +95,21 @@ func buildV1Config(parsedConfig configDTO) (Config, error) {
 	return Config{
 		Layers:       copyLayers(parsedConfig.Layers),
 		Rules:        rules,
-		DetectCycles: parsedConfig.Generic.NoCyclicalDeps,
+		DetectCycles: parsedConfig.DetectCycles || parsedConfig.Generic.NoCyclicalDeps,
 	}, nil
 }
 
-func buildV2Config(parsedConfig configDTO) (Config, error) {
-	rules := make([]Rule, 0, len(parsedConfig.Rules))
-	for _, ruleEntry := range parsedConfig.Rules {
-		if err := validateRuleReferences(ruleEntry, parsedConfig.Layers); err != nil {
-			return Config{}, err
-		}
-		rules = append(rules, Rule{
-			Name:   ruleEntry.Name,
-			Source: ruleEntry.Source,
-			Deny:   append([]string{}, ruleEntry.Deny...),
-		})
+func validateRule(position int, ruleEntry ruleDTO, layers map[string][]string) error {
+	if strings.TrimSpace(ruleEntry.Name) == "" {
+		return fmt.Errorf("%w: rules[%d] needs a name", ErrInvalidConfig, position)
 	}
-
-	return Config{
-		Layers:       copyLayers(parsedConfig.Layers),
-		Rules:        rules,
-		DetectCycles: parsedConfig.DetectCycles,
-	}, nil
+	if strings.TrimSpace(ruleEntry.Source) == "" {
+		return fmt.Errorf("%w: rules[%d] (%q) needs a source", ErrInvalidConfig, position, ruleEntry.Name)
+	}
+	if len(ruleEntry.Deny) == 0 {
+		return fmt.Errorf("%w: rules[%d] (%q) needs a deny list", ErrInvalidConfig, position, ruleEntry.Name)
+	}
+	return validateRuleReferences(ruleEntry, layers)
 }
 
 func validateRuleReferences(ruleEntry ruleDTO, layers map[string][]string) error {
