@@ -26,19 +26,23 @@ type Violation struct {
 }
 
 func EvaluateWithModule(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule, modulePrefix string) ([]Violation, error) {
-	if modulePrefix != "" {
-		stripped := make([]Import, 0, len(imports))
-		prefix := modulePrefix + "/"
-		for _, importEntry := range imports {
-			if strings.HasPrefix(importEntry.Path, prefix) {
-				stripped = append(stripped, Import{Path: strings.TrimPrefix(importEntry.Path, prefix), Line: importEntry.Line})
-			} else {
-				stripped = append(stripped, importEntry)
-			}
-		}
-		imports = stripped
+	return Evaluate(sourceFile, sourceLayer, stripModulePrefix(imports, modulePrefix), layers, rules)
+}
+
+func stripModulePrefix(imports []Import, modulePrefix string) []Import {
+	if modulePrefix == "" {
+		return imports
 	}
-	return Evaluate(sourceFile, sourceLayer, imports, layers, rules)
+	stripped := make([]Import, 0, len(imports))
+	prefix := modulePrefix + "/"
+	for _, importEntry := range imports {
+		if strings.HasPrefix(importEntry.Path, prefix) {
+			stripped = append(stripped, Import{Path: strings.TrimPrefix(importEntry.Path, prefix), Line: importEntry.Line})
+		} else {
+			stripped = append(stripped, importEntry)
+		}
+	}
+	return stripped
 }
 
 func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[string][]string, rules []Rule) ([]Violation, error) {
@@ -57,23 +61,29 @@ func Evaluate(sourceFile, sourceLayer string, imports []Import, layers map[strin
 			continue
 		}
 
-		for _, archRule := range applicableRules {
-			if isDenied(targetLayer, archRule.Deny) {
-				violations = append(violations, Violation{
-					RuleName:    archRule.Name,
-					SourceFile:  sourceFile,
-					SourceLine:  importEntry.Line,
-					SourcePkg:   sourcePackage(sourceFile),
-					TargetPkg:   importEntry.Path,
-					SourceLayer: sourceLayer,
-					TargetLayer: targetLayer,
-					Message:     fmt.Sprintf("%s imports %s (layer %q -> %q denied by rule %q)", sourceFile, importEntry.Path, sourceLayer, targetLayer, archRule.Name),
-				})
-			}
-		}
+		violations = append(violations, deniedBy(applicableRules, sourceFile, sourceLayer, targetLayer, importEntry)...)
 	}
 
 	return violations, nil
+}
+
+func deniedBy(applicableRules []Rule, sourceFile, sourceLayer, targetLayer string, importEntry Import) []Violation {
+	var violations []Violation
+	for _, archRule := range applicableRules {
+		if isDenied(targetLayer, archRule.Deny) {
+			violations = append(violations, Violation{
+				RuleName:    archRule.Name,
+				SourceFile:  sourceFile,
+				SourceLine:  importEntry.Line,
+				SourcePkg:   sourcePackage(sourceFile),
+				TargetPkg:   importEntry.Path,
+				SourceLayer: sourceLayer,
+				TargetLayer: targetLayer,
+				Message:     fmt.Sprintf("%s imports %s (layer %q -> %q denied by rule %q)", sourceFile, importEntry.Path, sourceLayer, targetLayer, archRule.Name),
+			})
+		}
+	}
+	return violations
 }
 
 func sourcePackage(sourceFile string) string {

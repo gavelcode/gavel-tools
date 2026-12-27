@@ -3,6 +3,7 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 go_library(
     name = "archtest",
     srcs = [
+        "analyze.go",
         "config.go",
         "evaluate.go",
         "layer.go",
@@ -21,6 +22,7 @@ go_test(
     srcs = [
         "config_strict_test.go",
         "config_test.go",
+        "dependencies_test.go",
         "evaluate_test.go",
         "layer_test.go",
         "sarif_test.go",

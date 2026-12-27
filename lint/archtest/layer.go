@@ -57,12 +57,20 @@ func Matches(path string, patterns []string) bool {
 	return bestMatchSpecificity(path, patterns) >= 0
 }
 
+func (config Config) ResolveLayer(target string) (string, error) {
+	return resolveLayer(target, config.Layers, config.Rules, config.DetectCycles)
+}
+
 func ResolveLayer(target string, layers map[string][]string, rules []Rule) (string, error) {
+	return resolveLayer(target, layers, rules, false)
+}
+
+func resolveLayer(target string, layers map[string][]string, rules []Rule, everyLayerCounts bool) (string, error) {
 	claims := strongestClaims(target, layers)
 	switch {
 	case len(claims) == 0:
 		return "", nil
-	case len(claims) == 1 || !anyRuleTouches(claims, rules):
+	case len(claims) == 1 || (!everyLayerCounts && !anyRuleTouches(claims, rules)):
 		return claims[0].Layer, nil
 	}
 	return "", &AmbiguousLayerError{Path: target, Claims: claims}
