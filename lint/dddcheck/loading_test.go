@@ -449,3 +449,32 @@ func TestD23AnArgumentThatIsACallChecksWhenAnyParameterOfTheCalleeIsChecked(t *t
 
 	assert.Len(t, loadingFindings(userPackageFile([]dddcheck.Function{creator, plain, must})), 1)
 }
+
+func TestD23AnArgumentThatIsACallDoesNotCheckWhenNoParameterOfTheCalleeIsChecked(t *testing.T) {
+	idle := producing("idle", 60, parametersNamed("value", "failure"), nil, nil)
+	idle.Yields = ""
+	spread := passing("idle", names("email"))
+	spread.Spread = true
+	creator := creatorOf(fieldSets(), []dddcheck.Failure{failingOn(checkLine, "email")})
+	loader := loaderOf(fieldSets(), nil, spread)
+
+	assert.Len(t, loadingFindings(userPackageFile([]dddcheck.Function{creator, loader, idle})), 1)
+}
+
+func TestD23ExtraArgumentsAfterTheLastParameterCountAgainstTheLastOne(t *testing.T) {
+	variadic := producing("validateAll", 60, parametersNamed("values"), nil, []dddcheck.Failure{failingOn(61, "values")})
+	variadic.Yields = ""
+	creator := creatorOf(fieldSets(), []dddcheck.Failure{failingOn(checkLine, "email")})
+	loader := loaderOf(fieldSets(), nil, passing("validateAll", names("id"), names("email")))
+
+	assert.Empty(t, loadingFindings(userPackageFile([]dddcheck.Function{creator, loader, variadic})))
+}
+
+func TestD23AHelperWithoutParametersChecksNothingOfTheArguments(t *testing.T) {
+	bare := producing("validateNothing", 60, nil, nil, nil)
+	bare.Yields = ""
+	creator := creatorOf(fieldSets(), []dddcheck.Failure{failingOn(checkLine, "email")})
+	loader := loaderOf(fieldSets(), nil, passing("validateNothing", names("email")))
+
+	assert.Len(t, loadingFindings(userPackageFile([]dddcheck.Function{creator, loader, bare})), 1)
+}

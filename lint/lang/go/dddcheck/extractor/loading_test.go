@@ -569,3 +569,145 @@ func TestABareReturnOrAnAssignmentToTheNamedErrorIsPerhapsAFailure(t *testing.T)
 		{Line: 22, DependsOn: dddcheck.Dependence{MaybeParameters: []string{"id"}}},
 	}, functionNamed(t, file, "NewUser").Failures)
 }
+
+func TestAParenthesisedResultTypeStillYieldsTheLocalType(t *testing.T) {
+	file := extractLoading(t, `func NewUser() ((User), error) { return User{}, nil }
+`)
+
+	assert.Equal(t, "User", functionNamed(t, file, "NewUser").Yields)
+}
+
+func TestTheInitOfASwitchBindsItsValuesBeforeTheTagIsRead(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) (User, error) {
+	switch kind := id; kind {
+	case "":
+		return User{}, fmt.Errorf("id")
+	}
+	return User{id: id}, nil
+}
+`)
+
+	assert.Equal(t, []dddcheck.Failure{{Line: 17, DependsOn: dependsOn("id")}}, functionNamed(t, file, "NewUser").Failures)
+}
+
+func TestATypeSwitchThatLeavesIsAFailureOnWhatItInspects(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id any) (User, error) {
+	switch value := id.(type) {
+	case string:
+		return User{id: value}, nil
+	default:
+		return User{}, fmt.Errorf("id")
+	}
+}
+
+func Other(id any) (User, error) {
+	switch kind := id; kind.(type) {
+	case nil:
+		return User{}, fmt.Errorf("id")
+	}
+	return User{}, nil
+}
+`)
+
+	assert.Equal(t, []dddcheck.Failure{{Line: 17, DependsOn: dependsOn("id")}}, functionNamed(t, file, "NewUser").Failures)
+	assert.Equal(t, []dddcheck.Failure{{Line: 26, DependsOn: dependsOn("id")}}, functionNamed(t, file, "Other").Failures)
+}
+
+func TestAReturnInsideAClosureOfABranchIsNotTheBranchLeaving(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) (User, error) {
+	if id == "" {
+		later := func() error { return fmt.Errorf("id") }
+		_ = later
+	}
+	return User{id: id}, nil
+}
+`)
+
+	assert.Empty(t, functionNamed(t, file, "NewUser").Failures)
+}
+
+func TestAReturnInsideADeferredClosureDoesNotLeaveTheFunction(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) (user User, err error) {
+	defer func() {
+		if id == "" {
+			return
+		}
+	}()
+	return User{id: id}, nil
+}
+`)
+
+	assert.Empty(t, functionNamed(t, file, "NewUser").Failures)
+}
+
+func TestAFieldOfTheReceiverSetInABranchPerhapsDecidesTheFailure(t *testing.T) {
+	file := extractLoading(t, `func (u *User) check() error {
+	ok := true
+	if u.id == "" {
+		ok = false
+	}
+	if !ok {
+		return fmt.Errorf("id")
+	}
+	return nil
+}
+`)
+
+	failures := methodNamed(t, file, "check").Failures
+
+	assert.Equal(t, []string{"id"}, failures[len(failures)-1].DependsOn.MaybeFields)
+}
+
+func TestAParenthesisedReturnedCallPassesItsError(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) (User, error) {
+	return (build(id))
+}
+
+func build(id string) (User, error) { return User{id: id}, nil }
+`)
+
+	assert.True(t, functionNamed(t, file, "NewUser").Handoffs[0].ErrorPassed)
+}
+
+func TestAValueFromAMapLiteralKeepsTheOriginOfWhatItHolds(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) (User, error) {
+	held := map[string]string{"key": id}
+	if held["key"] == "" {
+		return User{}, fmt.Errorf("id")
+	}
+	return User{id: id}, nil
+}
+`)
+
+	assert.Equal(t, []dddcheck.Failure{{Line: 18, DependsOn: dependsOn("id")}}, functionNamed(t, file, "NewUser").Failures)
+}
+
+func TestAssignmentsToANestedFieldOrToTheReceiverSetNoFieldOfTheBuiltType(t *testing.T) {
+	file := extractLoading(t, `type Holder struct{ inner User }
+
+func NewUser(id string) User {
+	var holder Holder
+	holder.inner.id = id
+	return User{}
+}
+
+func (u *User) Rename(id string) User {
+	u.id = id
+	return *u
+}
+`)
+
+	assert.Empty(t, functionNamed(t, file, "NewUser").Sets)
+	assert.Empty(t, methodNamed(t, file, "Rename").Sets)
+}
+
+func TestAFieldAssignedOnAVariableDeclaredWithoutLiteralIsSetFromTheParameter(t *testing.T) {
+	file := extractLoading(t, `func NewUser(id string) User {
+	var created User
+	created.id = id
+	return created
+}
+`)
+
+	assert.Equal(t, []dddcheck.FieldSet{{Field: "id", From: []string{"id"}}}, functionNamed(t, file, "NewUser").Sets)
+}

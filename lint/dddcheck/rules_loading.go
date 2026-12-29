@@ -140,14 +140,10 @@ func carryChecks(result loadingOutcome, subject, callee *loadingCallable, handof
 
 func checksTheArgument(callee Callable, handoff Handoff, position int, inner loadingOutcome) bool {
 	if handoff.Spread {
-		for _, parameter := range callee.Parameters {
-			if inner.checked[parameter.Name] {
-				return true
-			}
-		}
-		return false
+		return slices.ContainsFunc(callee.Parameters, func(parameter Parameter) bool { return inner.checked[parameter.Name] })
 	}
-	return inner.checked[parameterAt(callee, position)]
+	target := min(position, len(callee.Parameters)-1)
+	return target >= 0 && inner.checked[callee.Parameters[target].Name]
 }
 
 func carrySets(result loadingOutcome, callee *loadingCallable, handoff Handoff, inner loadingOutcome) {
@@ -163,13 +159,6 @@ func carrySets(result loadingOutcome, callee *loadingCallable, handoff Handoff, 
 
 func sameYield(subject, callee *loadingCallable) bool {
 	return subject.callable.Yields != "" && subject.callable.Yields == callee.callable.Yields && callee.owner == ""
-}
-
-func parameterAt(callable Callable, position int) string {
-	if len(callable.Parameters) == 0 {
-		return ""
-	}
-	return callable.Parameters[min(position, len(callable.Parameters)-1)].Name
 }
 
 func absorb(result loadingOutcome, subject *loadingCallable, dependence Dependence, stance strictness) {
