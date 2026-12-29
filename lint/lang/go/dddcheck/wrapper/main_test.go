@@ -204,3 +204,20 @@ func TestMainReportsTheSameBytesWhateverTheOrderOfTheFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(left), string(right))
 }
+
+func TestMainReportsAFunctionOfTheUserInterfaceThatRunsTwoUseCases(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "arch.yml", "ddd:\n  application: [\"core/application/...\"]\n  userinterface: [\"core/userinterface/...\"]\n")
+	source := "package api\n\nimport (\n\t\"example.test/app/core/application/open\"\n\t\"example.test/app/core/application/close\"\n)\n\n" +
+		"func Both() {\n\topen.NewHandler().Execute()\n\tclose.NewHandler().Execute()\n}\n"
+	write(t, root, "core/userinterface/api/api.go", source)
+	out := filepath.Join(root, "report.sarif")
+
+	code := wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/userinterface/api/api.go"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "D21-interface-runs-several-use-cases")
+	assert.Contains(t, string(data), `"startLine": 8`)
+}

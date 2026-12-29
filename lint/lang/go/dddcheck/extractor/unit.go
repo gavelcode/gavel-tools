@@ -15,6 +15,8 @@ type packageFacts struct {
 	collections map[string]bool
 	constants   map[string]bool
 	fields      map[string]map[string]dddcheck.TypeRef
+	functions   map[string]bool
+	results     map[string]dddcheck.TypeRef
 }
 
 type unit struct {
@@ -54,6 +56,8 @@ func collectPackages(parsed []parsedSource, modulePath string) map[string]packag
 				collections: map[string]bool{},
 				constants:   map[string]bool{},
 				fields:      map[string]map[string]dddcheck.TypeRef{},
+				functions:   map[string]bool{},
+				results:     map[string]dddcheck.TypeRef{},
 			}
 			packages[directory] = facts
 		}
@@ -70,8 +74,21 @@ func collectPackages(parsed []parsedSource, modulePath string) map[string]packag
 		for _, name := range constantNames(source.syntax) {
 			facts.constants[name] = true
 		}
+		for _, declaration := range source.syntax.Decls {
+			if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Recv == nil {
+				facts.functions[function.Name.Name] = true
+				facts.results[function.Name.Name] = firstResult(function, aliases, directory)
+			}
+		}
 	}
 	return packages
+}
+
+func firstResult(function *ast.FuncDecl, aliases map[string]string, directory string) dddcheck.TypeRef {
+	if function.Type.Results == nil || len(function.Type.Results.List) == 0 {
+		return dddcheck.TypeRef{}
+	}
+	return resolveType(function.Type.Results.List[0].Type, aliases, directory)
 }
 
 func fieldTypes(structure *ast.StructType, aliases map[string]string, directory string) map[string]dddcheck.TypeRef {

@@ -2,7 +2,6 @@ package dddcheck
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/gavelcode/gavel-tools/lint/archtest"
 )
@@ -118,6 +117,14 @@ func tableMessage(owners map[string]string, ownContext, table string) string {
 	return ""
 }
 
-func hasPersistenceName(name string) bool {
-	return slices.Contains([]string{"Save", "Delete", "Remove", "Update", "Store", "Insert"}, name)
+func checkSQLDecisions(checking checkContext, source File) []Finding {
+	if !matchesAny(directoryOf(source.Path), checking.config.Infrastructure) {
+		return nil
+	}
+	var findings []Finding
+	for _, reference := range source.SQLDecisions {
+		findings = append(findings, finding(RuleSQLDecides, source, reference.Line, reference.Decision,
+			"the query decides with a written word: the words belong to the domain, so pass them as parameters"))
+	}
+	return findings
 }

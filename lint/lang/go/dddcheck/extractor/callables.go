@@ -9,12 +9,14 @@ import (
 const blankName = "_"
 
 func buildCallable(function *ast.FuncDecl, current unit) dddcheck.Callable {
+	calls, closures := collectCalls(function, current)
 	return dddcheck.Callable{
 		Name:         function.Name.Name,
 		Line:         current.lineNumber(function.Name.Pos()),
 		ReturnedType: returnedLocalType(function.Type.Results, current.facts().types),
 		Parameters:   buildParameters(function.Type.Params, current.lineNumber),
-		Calls:        collectCalls(function, current),
+		Calls:        calls,
+		Closures:     closures,
 	}
 }
 

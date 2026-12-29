@@ -6,6 +6,7 @@ go_library(
         "bodies.go",
         "callables.go",
         "extract.go",
+        "flow.go",
         "primitives.go",
         "sql.go",
         "types.go",
@@ -20,8 +21,10 @@ go_test(
     name = "extractor_test",
     srcs = [
         "callables_test.go",
+        "decisions_test.go",
         "facts_test.go",
         "files_test.go",
+        "flow_test.go",
         "helpers_test.go",
         "imports_test.go",
         "types_test.go",
