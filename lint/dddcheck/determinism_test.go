@@ -28,6 +28,10 @@ func busyTree() []dddcheck.File {
 		useCaseFile("b_handler.go", "Second", onRepository("Casefiles", 4, "Save"), onRepository("Rulings", 6, "Add")),
 		useCaseFile("a_handler.go", "First", onRepository("Evidences", 20, "Save")),
 		queryHandler(callOn(repositoriesDirectory, "Casefiles", "Save", 12), callOn("core/casefile/domain/aggregates/casefile", "Casefile", "Add", 13)),
+		apiFile("b_handler.go", []dddcheck.Method{endpoint("Handler", "Create", 20, plain("both", 21))}),
+		apiFile("a_helpers.go", nil, helper("both", 5, running(openUseCase, "Handler", 6), running(listUseCase, "Handler", 7)),
+			helper("ping", 10, plain("pong", 11), running(openUseCase, "Opener", 12)),
+			helper("pong", 20, plain("ping", 21), running(listUseCase, "Lister", 22))),
 		publicFieldFile("core/casefile/domain/aggregates/legacy/plate.go"),
 		publicFieldFile("core/iam/domain/aggregates/legacy/plate.go"),
 		serviceWith(callingOn(repositoriesDirectory, "Casefiles", 14, "Save", "Delete")),
@@ -44,25 +48,26 @@ func rendered(config dddcheck.Config, files []dddcheck.File) []byte {
 
 func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
 	files := busyTree()
-	expected := rendered(contextConfig(), files)
+	expected := rendered(interfaceConfig(), files)
 	require.Contains(t, string(expected), "D14-foreign-table")
 	require.Contains(t, string(expected), "Inner.OwnerIds")
 	require.Contains(t, string(expected), "D18-aggregate-uses-aggregate")
 	require.Contains(t, string(expected), "D19-several-aggregates-in-a-use-case")
 	require.Contains(t, string(expected), "D20-query-writes")
+	require.Contains(t, string(expected), "D21-interface-runs-several-use-cases")
 
 	for seed := range int64(25) {
 		shuffled := append([]dddcheck.File(nil), files...)
 		rand.New(rand.NewSource(seed)).Shuffle(len(shuffled), func(left, right int) { shuffled[left], shuffled[right] = shuffled[right], shuffled[left] })
 
-		assert.Equal(t, string(expected), string(rendered(contextConfig(), shuffled)), "seed %d", seed)
+		assert.Equal(t, string(expected), string(rendered(interfaceConfig(), shuffled)), "seed %d", seed)
 	}
 }
 
 func TestTheReportDoesNotDependOnTheOrderOfTheContexts(t *testing.T) {
 	files := busyTree()
-	expected := rendered(contextConfig(), files)
-	reversed := contextConfig()
+	expected := rendered(interfaceConfig(), files)
+	reversed := interfaceConfig()
 	reversed.Contexts = []dddcheck.Context{reversed.Contexts[1], reversed.Contexts[0]}
 
 	assert.Equal(t, string(expected), string(rendered(reversed, files)))

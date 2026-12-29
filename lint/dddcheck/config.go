@@ -41,6 +41,8 @@ type Config struct {
 	Published      []string
 	ContextFree    []string
 	Messages       []string
+	UserInterface  []string
+	EntryMethods   []string
 	Contexts       []Context
 	Allow          []Allowance
 }
@@ -62,6 +64,10 @@ func DefaultMessages() []string {
 	return []string{"Command", "Query"}
 }
 
+func DefaultEntryMethods() []string {
+	return []string{"Execute", "Handle"}
+}
+
 func DefaultBannedSuffixes() []string {
 	return []string{"Service", "Util", "Utils", "Helper", "Manager", "Input", "Snapshot", "Search", "Dto"}
 }
@@ -79,6 +85,9 @@ func (config Config) WithDefaults() Config {
 	}
 	if config.Messages == nil {
 		config.Messages = DefaultMessages()
+	}
+	if config.EntryMethods == nil {
+		config.EntryMethods = DefaultEntryMethods()
 	}
 	return config
 }
@@ -124,6 +133,8 @@ type section struct {
 	Published      []string                  `yaml:"published"`
 	ContextFree    []string                  `yaml:"context_free"`
 	Messages       []string                  `yaml:"messages"`
+	UserInterface  []string                  `yaml:"userinterface"`
+	EntryMethods   []string                  `yaml:"entry_methods"`
 	Contexts       map[string]contextSection `yaml:"contexts"`
 	Allow          []allowSection            `yaml:"allow"`
 }
@@ -217,6 +228,8 @@ func buildConfig(parsed section) (Config, error) {
 		Published:      parsed.Published,
 		ContextFree:    parsed.ContextFree,
 		Messages:       parsed.Messages,
+		UserInterface:  parsed.UserInterface,
+		EntryMethods:   parsed.EntryMethods,
 		Contexts:       contexts,
 		Allow:          allow,
 	}.WithDefaults(), nil
@@ -243,6 +256,8 @@ func rejectBlankPatterns(parsed section) error {
 		{"published", parsed.Published},
 		{"context_free", parsed.ContextFree},
 		{"messages", parsed.Messages},
+		{"userinterface", parsed.UserInterface},
+		{"entry_methods", parsed.EntryMethods},
 	}
 	for _, list := range lists {
 		if slices.ContainsFunc(list.patterns, blank) {

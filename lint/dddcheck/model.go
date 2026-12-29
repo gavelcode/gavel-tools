@@ -46,6 +46,12 @@ type Callable struct {
 	ReturnedType string      `json:"returned_type,omitempty"`
 	Parameters   []Parameter `json:"parameters,omitempty"`
 	Calls        []Call      `json:"calls,omitempty"`
+	Closures     []Closure   `json:"closures,omitempty"`
+}
+
+type Closure struct {
+	Name string `json:"name"`
+	Line int    `json:"line"`
 }
 
 type Method struct {
@@ -82,6 +88,8 @@ type Call struct {
 	Name     string  `json:"name"`
 	Line     int     `json:"line"`
 	Receiver TypeRef `json:"receiver"`
+	Plain    bool    `json:"plain,omitempty"`
+	Closure  string  `json:"closure,omitempty"`
 }
 
 type Import struct {

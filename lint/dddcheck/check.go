@@ -31,6 +31,7 @@ const (
 	RuleAggregateUsesRoot = "D18-aggregate-uses-aggregate"
 	RuleSeveralAggregates = "D19-several-aggregates-in-a-use-case"
 	RuleQueryWrites       = "D20-query-writes"
+	RuleInterfaceRuns     = "D21-interface-runs-several-use-cases"
 )
 
 type Finding struct {
@@ -78,6 +79,7 @@ func fileRules() []fileRule {
 		{RuleForeignTable, checkForeignTables},
 		{RuleSeveralAggregates, checkSeveralRepositories},
 		{RuleQueryWrites, checkQueryWrites},
+		{RuleInterfaceRuns, checkInterfaceUseCases},
 	}
 }
 
@@ -137,13 +139,14 @@ func finding(ruleID string, source File, line int, symbol, message string) Findi
 }
 
 type checkContext struct {
-	config    Config
-	types     typeIndex
-	packages  map[string]messageKinds
-	owners    map[string]string
-	messageOf map[typeKey]string
-	writes    map[string][]repositoryWrite
-	gateways  map[typeKey]bool
+	config     Config
+	types      typeIndex
+	packages   map[string]messageKinds
+	owners     map[string]string
+	messageOf  map[typeKey]string
+	writes     map[string][]repositoryWrite
+	gateways   map[typeKey]bool
+	interfaces map[string][]Finding
 }
 
 type messageKinds struct {
@@ -153,13 +156,14 @@ type messageKinds struct {
 
 func newCheckContext(config Config, files []File) checkContext {
 	return checkContext{
-		config:    config,
-		types:     indexTypes(config, files),
-		packages:  indexMessages(config, files),
-		owners:    config.tableOwners(),
-		messageOf: indexMessageReach(config, files),
-		writes:    indexRepositoryWrites(config, files),
-		gateways:  indexGateways(config, files),
+		config:     config,
+		types:      indexTypes(config, files),
+		packages:   indexMessages(config, files),
+		owners:     config.tableOwners(),
+		messageOf:  indexMessageReach(config, files),
+		writes:     indexRepositoryWrites(config, files),
+		gateways:   indexGateways(config, files),
+		interfaces: indexInterfaceFindings(config, files),
 	}
 }
 

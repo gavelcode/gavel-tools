@@ -192,11 +192,35 @@ func TestLoadConfigAcceptsTheNewRuleIdsInDisable(t *testing.T) {
 		"D10-raw-identity", "D11-query-loads-aggregates", "D12-foreign-context", "D13-context-in-shared-code",
 		"D14-foreign-table", "D15-aggregate-setter", "D16-service-persists", "D17-exposed-collection",
 		"D18-aggregate-uses-aggregate", "D19-several-aggregates-in-a-use-case",
-		"D20-query-writes",
+		"D20-query-writes", "D21-interface-runs-several-use-cases",
 	}
 	for _, id := range ids {
 		_, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  disable: ["+id+"]\n"))
 
 		require.NoError(t, err, id)
+	}
+}
+
+func TestLoadConfigReadsTheUserInterfaceAndTheEntryMethods(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  userinterface: [\"a/ui/...\"]\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a/ui/..."}, config.UserInterface)
+	assert.Equal(t, []string{"Execute", "Handle"}, config.EntryMethods)
+
+	config, err = dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  entry_methods: [Run]\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Run"}, config.EntryMethods)
+}
+
+func TestLoadConfigRejectsBlankUserInterfaceAndEntryMethods(t *testing.T) {
+	for _, content := range []string{
+		"ddd:\n  domain: [\"a/...\"]\n  userinterface: [\"\"]\n",
+		"ddd:\n  domain: [\"a/...\"]\n  entry_methods: [\" \"]\n",
+	} {
+		_, err := dddcheck.LoadConfig(writeConfig(t, content))
+
+		require.ErrorIs(t, err, dddcheck.ErrInvalidConfig)
 	}
 }
