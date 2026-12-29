@@ -100,9 +100,56 @@ func run(pmdPath, outputPath string, files []string) error {
 	cmd.Stderr = os.Stderr
 	cmd.Env = commandEnv()
 	if err := cmd.Run(); err != nil {
+		if isRecoverable(err) {
+			if degradeErr := degradeRecoverableErrors(outputPath); degradeErr == nil {
+				return nil
+			}
+		}
 		return sarif.WriteFailed(outputPath, "PMD", fmt.Sprintf("PMD failed to run: %v", err))
 	}
 	return sarif.MarkSuccessful(outputPath)
+}
+
+const recoverableErrorExitCode = 5
+
+func isRecoverable(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == recoverableErrorExitCode
+}
+
+func degradeRecoverableErrors(outputPath string) error {
+	return sarif.Amend(outputPath, func(run map[string]any) {
+		run["invocations"] = []any{degradedInvocation(run)}
+	})
+}
+
+func degradedInvocation(run map[string]any) sarif.Invocation {
+	invocations, _ := run["invocations"].([]any)
+	count := 0
+	first := ""
+	for _, entry := range invocations {
+		invocation, _ := entry.(map[string]any)
+		notes, _ := invocation["toolExecutionNotifications"].([]any)
+		for _, noteEntry := range notes {
+			note, _ := noteEntry.(map[string]any)
+			message, _ := note["message"].(map[string]any)
+			text, _ := message["text"].(string)
+			if count == 0 {
+				first = firstLine(text)
+			}
+			count++
+		}
+	}
+	if count == 0 {
+		return sarif.Degraded("PMD reported recoverable errors (exit 5); results are incomplete")
+	}
+	return sarif.Degraded(fmt.Sprintf(
+		"%d file(s) could not be processed by PMD; results are incomplete. First: %s", count, first))
+}
+
+func firstLine(text string) string {
+	line, _, _ := strings.Cut(text, "\n")
+	return strings.TrimSpace(line)
 }
 
 func writeFileList(files []string) (_ string, err error) {
