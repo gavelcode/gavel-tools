@@ -192,7 +192,7 @@ func TestLoadConfigAcceptsTheNewRuleIdsInDisable(t *testing.T) {
 		"D10-raw-identity", "D11-query-loads-aggregates", "D12-foreign-context", "D13-context-in-shared-code",
 		"D14-foreign-table", "D15-aggregate-setter", "D16-service-persists", "D17-exposed-collection",
 		"D18-aggregate-uses-aggregate", "D19-several-aggregates-in-a-use-case",
-		"D20-query-writes", "D21-interface-runs-several-use-cases", "D22-sql-decides",
+		"D20-query-writes", "D21-interface-runs-several-use-cases", "D22-sql-decides", "D23-loading-checks-less",
 	}
 	for _, id := range ids {
 		_, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  disable: ["+id+"]\n"))
@@ -223,4 +223,22 @@ func TestLoadConfigRejectsBlankUserInterfaceAndEntryMethods(t *testing.T) {
 
 		require.ErrorIs(t, err, dddcheck.ErrInvalidConfig)
 	}
+}
+
+func TestLoadConfigReadsTheLoadersAndKeepsTheDefaultsWhenAbsent(t *testing.T) {
+	config, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Reconstitute", "reconstitute", "Restore", "restore", "Rehydrate", "rehydrate"}, config.Loaders)
+
+	config, err = dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  loaders: [Load, Hydrate]\n"))
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"Load", "Hydrate"}, config.Loaders)
+}
+
+func TestLoadConfigRejectsABlankLoader(t *testing.T) {
+	_, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  loaders: [\" \"]\n"))
+
+	require.ErrorIs(t, err, dddcheck.ErrInvalidConfig)
 }

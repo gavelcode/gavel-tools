@@ -136,7 +136,7 @@ to the filegroup — no fork or module override needed.
 
 ### dddcheck: tactical-DDD rules for the domain layer
 
-dddcheck holds its rules (`D1`–`D22`) once, in a language-neutral engine
+dddcheck holds its rules (`D1`–`D23`) once, in a language-neutral engine
 (`lint/dddcheck`) that works on a small declaration model; each language brings
 only an extractor that turns source into that model (today Go, in
 `lint/lang/go/dddcheck/extractor`), so a new language never touches the rules. It
@@ -156,9 +156,13 @@ only when the `ddd:` keys it needs are declared (`application`, `infrastructure`
 and the existing `roles`), so a consumer that declares none of them sees no new
 finding from D10–D14. D15–D18 need the `aggregates`, `valueobjects` or `services`
 roles, D19 the `repositories` role and `application`, D20 `application`, D21
-`userinterface` and `application`, D22 `infrastructure`. The keys are in
+`userinterface` and `application`, D22 `infrastructure`. D23 needs only the domain, and
+reads the optional key `loaders` (the name prefixes of the functions that build an
+object again from what the database holds; default `Reconstitute`, `reconstitute`,
+`Restore`, `restore`, `Rehydrate`, `rehydrate`). The keys are in
 `lint/dddcheck/config.go`, the rules in `rules_application.go`, `rules_contexts.go`,
-`rules_aggregates.go`, `rules_services.go`, `rules_interface.go` and `writes.go`.
+`rules_aggregates.go`, `rules_services.go`, `rules_interface.go`, `rules_loading.go` and
+`writes.go`.
 Choices the code cannot say:
 
 - **D10 follows a message into its package, no further.** A raw identifier in a
@@ -220,6 +224,52 @@ Choices the code cannot say:
   a letter; an empty text, a number, an escape, a separator and a JSON path are not words
   of the business. SQL assembled from pieces is read piece by piece, so a piece that is
   not a whole condition is not seen.
+- **D23 compares a stored object with a new one, field by field.** An object that is
+  loaded from a row and checked less than the same object when created becomes one the
+  domain says cannot exist, and nobody notices until the row is bad. For a type `T`, when
+  a function that creates `T` can fail because of a field, the function that loads `T`
+  must be able to fail because of that field too, if it sets it from what it receives.
+  The loader is laxer on purpose when an old row must still be read (a longer name than
+  today's limit), so the rule compares fields and not conditions: one check of any kind on
+  the field is enough, and a limit that is looser is a check. A field the loader does not
+  receive is not compared, and neither is a parameter of the creator that ends in no field
+  (the moment of an event). It is reported once per field, on the line of the loader. A
+  creator is any function of the package without receiver that returns `T` and is not a
+  loader, so `FilePleading`, `Compose` or a helper that builds (`buildEvidence`) count.
+  Choices the code cannot say:
+  - A branch that repairs the value (`startedAt = createdAt`) or leaves with `nil` is not a
+    check; a call counts only when its error is passed on, and what the extractor writes
+    of each function is in `lint/dddcheck/model.go`. A helper that cannot return an error
+    and only panics checks whether or not the call is tested.
+  - A helper of the package checks only what it does with the argument it receives, so
+    `validate(userID, hash, changedAt)` is a check of those three and of nothing else; a
+    method called on the object already built (`created.check()`) checks the fields it
+    reads.
+  - The two sides take the opposite care. In the creator, doubt means "not checked", so
+    that a check the extractor does not recognise only makes the rule quieter. In the
+    loader, doubt means "checked", because a check that is not recognised there would be a
+    false alarm on right code: an argument given to a function of another package or to a
+    function value whose error is passed on, a `return` of a call inside a branch, a
+    bare `return` or an assignment to a named error result (also in a deferred closure),
+    and a value that is set inside a branch on a condition (`ok = false`,
+    `errs = append(errs, ...)`) all count as a check on what the condition reads. The
+    extractor writes those as `maybe` names, and only the loader reads them.
+  - A reassigned error keeps every call it was bound to (`err = validateB(b)` inside an
+    `if err == nil`), and a call that takes a call as its only argument
+    (`must(NewName(name))`) checks the argument when it checks any of its parameters.
+  - What is not seen on the creator side is never reported. On the loader side these can
+    still be a false alarm on right code, and `allow` is the way out: a check written in a
+    closure that is kept in a variable and called later, a check that reads state outside
+    the parameters (a package variable, a clock), a check made by a goroutine, and a
+    field that the loader sets from a parameter through a call the extractor cannot
+    follow back to the parameter. The creator can also be read as stricter than it is when
+    an error that was never tested is replaced by another one before the test.
+  - It does not see, and so never reports, a field set by an option or any closure, a
+    literal without keys, a type that is not a struct (`type Slug string` has no field to
+    compare), a call that is only reached through an interface. The last result of a call
+    of another package that is not an error (`v, ok := f(x)`) carries the call and not its
+    argument, which still counts as a check when `ok` is tested. A field that the creator
+    sets from a constant is not compared.
 - **`allow` entries need a `reason`** and apply to every rule, D1–D9 included: a
   rule id, a path pattern (a directory or a file), optionally the symbol of the
   finding. An unknown rule or a blank reason is a configuration error.

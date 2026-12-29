@@ -37,6 +37,11 @@ func busyTree() []dddcheck.File {
 		publicFieldFile("core/casefile/domain/aggregates/legacy/plate.go"),
 		publicFieldFile("core/iam/domain/aggregates/legacy/plate.go"),
 		serviceWith(callingOn(repositoriesDirectory, "Casefiles", 14, "Save", "Delete")),
+		userPackageFile([]dddcheck.Function{
+			producing("ReconstituteUser", 40, parametersNamed("id", "email"), []dddcheck.FieldSet{setting("id", "id"), setting("email", "email")}, nil),
+			producing("NewUser", 20, parametersNamed("id", "email"), []dddcheck.FieldSet{setting("id", "id"), setting("email", "email")},
+				[]dddcheck.Failure{failingOn(22, "id", "email")}),
+		}),
 	}
 	for index := range 12 {
 		files = append(files, importing("core/casefile/application/many"+string(rune('a'+index))+"/handler.go", "core/iam/domain/aggregates/user"))
@@ -58,6 +63,7 @@ func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
 	require.Contains(t, string(expected), "D20-query-writes")
 	require.Contains(t, string(expected), "D21-interface-runs-several-use-cases")
 	require.Contains(t, string(expected), "D22-sql-decides")
+	require.Contains(t, string(expected), "D23-loading-checks-less")
 
 	for seed := range int64(25) {
 		shuffled := append([]dddcheck.File(nil), files...)

@@ -43,6 +43,7 @@ type Config struct {
 	Messages       []string
 	UserInterface  []string
 	EntryMethods   []string
+	Loaders        []string
 	Contexts       []Context
 	Allow          []Allowance
 }
@@ -68,6 +69,10 @@ func DefaultEntryMethods() []string {
 	return []string{"Execute", "Handle"}
 }
 
+func DefaultLoaders() []string {
+	return []string{"Reconstitute", "reconstitute", "Restore", "restore", "Rehydrate", "rehydrate"}
+}
+
 func DefaultBannedSuffixes() []string {
 	return []string{"Service", "Util", "Utils", "Helper", "Manager", "Input", "Snapshot", "Search", "Dto"}
 }
@@ -88,6 +93,9 @@ func (config Config) WithDefaults() Config {
 	}
 	if config.EntryMethods == nil {
 		config.EntryMethods = DefaultEntryMethods()
+	}
+	if config.Loaders == nil {
+		config.Loaders = DefaultLoaders()
 	}
 	return config
 }
@@ -135,6 +143,7 @@ type section struct {
 	Messages       []string                  `yaml:"messages"`
 	UserInterface  []string                  `yaml:"userinterface"`
 	EntryMethods   []string                  `yaml:"entry_methods"`
+	Loaders        []string                  `yaml:"loaders"`
 	Contexts       map[string]contextSection `yaml:"contexts"`
 	Allow          []allowSection            `yaml:"allow"`
 }
@@ -230,6 +239,7 @@ func buildConfig(parsed section) (Config, error) {
 		Messages:       parsed.Messages,
 		UserInterface:  parsed.UserInterface,
 		EntryMethods:   parsed.EntryMethods,
+		Loaders:        parsed.Loaders,
 		Contexts:       contexts,
 		Allow:          allow,
 	}.WithDefaults(), nil
@@ -258,6 +268,7 @@ func rejectBlankPatterns(parsed section) error {
 		{"messages", parsed.Messages},
 		{"userinterface", parsed.UserInterface},
 		{"entry_methods", parsed.EntryMethods},
+		{"loaders", parsed.Loaders},
 	}
 	for _, list := range lists {
 		if slices.ContainsFunc(list.patterns, blank) {

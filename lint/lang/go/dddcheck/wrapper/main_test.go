@@ -221,3 +221,42 @@ func TestMainReportsAFunctionOfTheUserInterfaceThatRunsTwoUseCases(t *testing.T)
 	assert.Contains(t, string(data), "D21-interface-runs-several-use-cases")
 	assert.Contains(t, string(data), `"startLine": 8`)
 }
+
+func TestMainReportsALoaderThatChecksLessThanTheCreatorOnTheLineOfTheLoader(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "arch.yml", "ddd:\n  domain: [\"core/domain/...\"]\n")
+	source := "package user\n\nimport \"errors\"\n\ntype User struct{ email string }\n\n" +
+		"func NewUser(email string) (User, error) {\n\tif email == \"\" {\n\t\treturn User{}, errors.New(\"email\")\n\t}\n\treturn User{email: email}, nil\n}\n\n" +
+		"func ReconstituteUser(email string) (User, error) {\n\treturn User{email: email}, nil\n}\n"
+	write(t, root, "core/domain/user/user.go", source)
+	out := filepath.Join(root, "report.sarif")
+
+	code := wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/domain/user/user.go"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "D23-loading-checks-less")
+	assert.Contains(t, string(data), "ReconstituteUser(email)")
+	assert.Contains(t, string(data), `"startLine": 14`)
+}
+
+func TestMainDoesNotReportALoaderThatChecksTheSameFieldsThroughHelpersAndAMethod(t *testing.T) {
+	root := inWorkspace(t)
+	write(t, root, "arch.yml", "ddd:\n  domain: [\"core/domain/...\"]\n")
+	source := "package user\n\nimport (\n\t\"errors\"\n\t\"strings\"\n)\n\n" +
+		"type User struct{ email, name string }\n\n" +
+		"func NewUser(email, name string) (User, error) {\n\tcreated := User{email: email, name: strings.TrimSpace(name)}\n\tif err := created.check(); err != nil {\n\t\treturn User{}, err\n\t}\n\tif err := validate(email); err != nil {\n\t\treturn User{}, err\n\t}\n\treturn created, nil\n}\n\n" +
+		"func ReconstituteUser(email, name string) (User, error) {\n\tif strings.Count(email, \"@\") > 5 {\n\t\treturn User{}, errors.New(\"email\")\n\t}\n\tstored := User{email: email, name: name}\n\tif err := stored.check(); err != nil {\n\t\treturn User{}, err\n\t}\n\treturn stored, nil\n}\n\n" +
+		"func validate(email string) error {\n\tif email == \"\" {\n\t\treturn errors.New(\"email\")\n\t}\n\treturn nil\n}\n\n" +
+		"func (u *User) check() error {\n\tif u.name == \"\" {\n\t\treturn errors.New(\"name\")\n\t}\n\treturn nil\n}\n"
+	write(t, root, "core/domain/user/user.go", source)
+	out := filepath.Join(root, "report.sarif")
+
+	code := wrapper.Main([]string{"--config", "arch.yml", "--module-prefix", "example.test/app", "--out", out, "core/domain/user/user.go"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "D23-loading-checks-less")
+}
