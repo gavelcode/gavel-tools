@@ -350,3 +350,16 @@ func TestRun_AReportWithoutARunIsAnError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "no run")
 }
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Bandit"}},"results":[],"invocations":[{"executionSuccessful":true,"toolConfigurationNotifications":[` +
+		`{"message":{"text":"syntax error while parsing AST from file"},"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"/p/sandbox/12/execroot/_main/svc/bad.py"}}}]}]}]}]}`
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(writeBanditEmitting(t, body), "", out, []string{"svc/bad.py"}))
+
+	invocation, _ := readInvocation(t, out)
+	text := invocation["toolExecutionNotifications"].([]any)[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "First: svc/bad.py: syntax error")
+	assert.NotContains(t, text, "execroot")
+}

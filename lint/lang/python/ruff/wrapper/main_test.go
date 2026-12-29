@@ -256,7 +256,7 @@ func TestRun_SyntaxErrorsMakeTheRunIncomplete(t *testing.T) {
 	assert.Contains(t, notes[0], "warning: ")
 	assert.Contains(t, notes[0], "2 file(s)")
 	assert.Contains(t, notes[0], "incomplete")
-	assert.Contains(t, notes[0], "file:///ws/svc/bad.py:1")
+	assert.Contains(t, notes[0], "/ws/svc/bad.py:1")
 	assert.Contains(t, notes[0], "Expected a parameter")
 	assert.Len(t, run["results"], 4, "the syntax errors stay as findings")
 }
@@ -316,4 +316,26 @@ func TestRun_ResultsThatAreOddAreHandledWithoutAPlace(t *testing.T) {
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0], "1 file(s)")
 	assert.Contains(t, notes[0], ":0: Expected an expression")
+}
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[` +
+		`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///p/sandbox/12/execroot/_main/svc/my%20bad.py"},"region":{"startLine":2}}}],"message":{"text":"Expected an expression"},"ruleId":"invalid-syntax"}]}]}`
+
+	run := runAndRead(t, writeRuffEmitting(t, body))
+
+	_, notes := invocationNotes(t, run)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "First: svc/my bad.py:2: Expected an expression")
+	assert.NotContains(t, notes[0], "execroot")
+}
+
+func TestRun_ASyntaxErrorWithoutAMessageDoesNotPanic(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[{"level":"error","ruleId":"invalid-syntax"}]}]}`
+
+	run := runAndRead(t, writeRuffEmitting(t, body))
+
+	_, notes := invocationNotes(t, run)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "1 file(s)")
 }

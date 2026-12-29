@@ -100,7 +100,8 @@ func collectSyntaxErrors(runEntry map[string]any) syntaxErrors {
 		}
 		fileURI, line := locationOf(result)
 		if found.first == "" {
-			message, _ := result["message"].(map[string]any)["text"].(string)
+			content, _ := result["message"].(map[string]any)
+			message, _ := content["text"].(string)
 			found.first = fmt.Sprintf("%s:%d: %s", fileURI, line, message)
 		}
 		if !filesSeen[fileURI] {

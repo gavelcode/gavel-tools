@@ -163,3 +163,15 @@ func TestConvert_ARuleErrorWithoutFatalIsNotAParseFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, notes(invocation(t, decode(t, out))))
 }
+
+func TestConvert_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	in := `[{"filePath":"/p/sandbox/12/execroot/_main/web/a.ts","messages":[{"ruleId":null,"fatal":true,"severity":2,"message":"Parsing error: x","line":3,"column":1}]}]`
+
+	out, err := converter.Convert([]byte(in))
+
+	require.NoError(t, err)
+	texts := notes(invocation(t, decode(t, out)))
+	require.Len(t, texts, 1)
+	assert.Contains(t, texts[0], "First: web/a.ts:3: Parsing error: x")
+	assert.NotContains(t, texts[0], "execroot")
+}

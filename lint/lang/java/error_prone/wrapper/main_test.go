@@ -595,3 +595,13 @@ func TestRun_MoreThanAHundredWarningsWithRealJavacAreAllReported(t *testing.T) {
 	assert.Equal(t, true, invocation["executionSuccessful"])
 	assert.Nil(t, invocation["toolExecutionNotifications"])
 }
+
+func TestExecutionInvocation_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	stderr := "error: cannot read /p/sandbox/12/execroot/_main/svc/Foo.java\n1 error\n"
+
+	inv := executionInvocation(exitError(t), nil, stderr, nil)
+
+	text := inv.ToolExecutionNotifications[0].Message.Text
+	assert.Contains(t, text, "cannot read svc/Foo.java")
+	assert.NotContains(t, text, "execroot")
+}

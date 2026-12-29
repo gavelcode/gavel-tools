@@ -454,3 +454,17 @@ func TestRun_APMDThatCannotBeStartedIsFailed(t *testing.T) {
 	invocation := readRun(t, out)["invocations"].([]any)[0].(map[string]any)
 	assert.Equal(t, false, invocation["executionSuccessful"])
 }
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"PMD"}},"results":[],"invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[` +
+		`{"message":{"text":"ParseException: Parse exception in file '/p/sandbox/12/execroot/_main/svc/Bad.java' at line 1, column 28"}}]}]}]}`
+	pmd := writePmdExiting(t, 5, body)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	notes := readRun(t, out)["invocations"].([]any)[0].(map[string]any)["toolExecutionNotifications"].([]any)
+	text := notes[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "in file 'svc/Bad.java' at line 1")
+	assert.NotContains(t, text, "execroot")
+}

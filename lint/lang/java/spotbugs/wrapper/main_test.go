@@ -686,3 +686,13 @@ func TestToSARIF_ACountWithoutMessagesStillMakesTheRunIncomplete(t *testing.T) {
 	assert.Contains(t, notes[0].Message.Text, "3 analysis error(s)")
 	assert.NotContains(t, notes[0].Message.Text, "First")
 }
+
+func TestToSARIF_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `<BugCollection version="4.9.8"><Errors errors="1"><Error><ErrorMessage>Invalid class resource a/B.class in /p/sandbox/12/execroot/_main/svc/app.jar:a/B.class</ErrorMessage></Error></Errors></BugCollection>`
+
+	sarif := toSARIF(decode(t, body), nil)
+
+	text := sarif.Runs[0].Invocations[0].ToolExecutionNotifications[0].Message.Text
+	assert.Contains(t, text, "in svc/app.jar:a/B.class")
+	assert.NotContains(t, text, "execroot")
+}

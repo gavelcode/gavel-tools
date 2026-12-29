@@ -490,3 +490,13 @@ func TestRun_ACPDThatCannotBeStartedIsFailed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"executionSuccessful": false`)
 }
+
+func TestToSARIF_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `<pmd-cpd><error filename="/p/sandbox/12/execroot/_main/svc/Lex.java" msg="LexException: Lexical error in file '/p/sandbox/12/execroot/_main/svc/Lex.java' at line 3"></error></pmd-cpd>`
+
+	got := toSARIF(decodeCPD(t, body))
+
+	text := got.Runs[0].Invocations[0].ToolExecutionNotifications[0].Message.Text
+	assert.Contains(t, text, "First: svc/Lex.java: LexException: Lexical error in file 'svc/Lex.java' at line 3")
+	assert.NotContains(t, text, "execroot")
+}

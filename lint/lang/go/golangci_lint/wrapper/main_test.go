@@ -466,3 +466,14 @@ func TestRun_ATypecheckErrorWithoutAPlaceIsStillCounted(t *testing.T) {
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "First: no go files to analyze")
 }
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"golangci-lint"}},"results":[{"ruleId":"typecheck","level":"error","message":{"text":": # example.com/p\n/p/sandbox/12/execroot/_main/p/s.go:3:9: syntax error"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/s.go"},"region":{"startLine":3}}}]}]}]}`
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: writeGolangciEmitting(t, body), packageDir: "./p", outputPath: out}))
+
+	text := invocationOf(t, out)["toolExecutionNotifications"].([]any)[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "First: p/s.go:3: p/s.go:3:9: syntax error")
+	assert.NotContains(t, text, "execroot")
+}

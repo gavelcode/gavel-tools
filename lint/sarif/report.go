@@ -48,7 +48,7 @@ func WriteFailed(reportPath, toolName, reason string) error {
 				"executionSuccessful": false,
 				"toolExecutionNotifications": []any{map[string]any{
 					"level":   "error",
-					"message": map[string]any{"text": reason},
+					"message": map[string]any{"text": WorkspacePath(reason)},
 				}},
 			}},
 		}},

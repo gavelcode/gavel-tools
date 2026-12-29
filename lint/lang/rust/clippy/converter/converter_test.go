@@ -318,3 +318,15 @@ func TestConvertACompilerErrorWithoutASpanStillNamesItsMessage(t *testing.T) {
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0], "First: linking with cc failed")
 }
+
+func TestConvertTheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	input := `{"$message_type":"diagnostic","message":"expected expression","code":null,"level":"error","spans":[{"file_name":"/p/sandbox/12/execroot/_main/backend/src/lib.rs","line_start":3,"line_end":3,"column_start":1,"column_end":2,"is_primary":true}],"children":[],"rendered":""}`
+
+	sarif, err := converter.Convert([]byte(input), "")
+	require.NoError(t, err)
+
+	notes := noteTexts(invocationOf(t, runOf(t, sarif)))
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "First: expected expression (backend/src/lib.rs:3)")
+	assert.NotContains(t, notes[0], "execroot")
+}
