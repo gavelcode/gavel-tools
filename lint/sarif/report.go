@@ -9,6 +9,14 @@ import (
 const filePermission = 0o644
 
 func MarkSuccessful(reportPath string) error {
+	return Amend(reportPath, func(run map[string]any) {
+		if _, exists := run["invocations"]; !exists {
+			run["invocations"] = []any{map[string]any{"executionSuccessful": true}}
+		}
+	})
+}
+
+func Amend(reportPath string, change func(run map[string]any)) error {
 	data, err := os.ReadFile(reportPath)
 	if err != nil {
 		return fmt.Errorf("read sarif: %w", err)
@@ -18,13 +26,12 @@ func MarkSuccessful(reportPath string) error {
 		return fmt.Errorf("decode sarif: %w", err)
 	}
 	runs, _ := document["runs"].([]any)
+	if len(runs) == 0 {
+		return fmt.Errorf("sarif %s has no run", reportPath)
+	}
 	for _, entry := range runs {
-		run, ok := entry.(map[string]any)
-		if !ok {
-			continue
-		}
-		if _, exists := run["invocations"]; !exists {
-			run["invocations"] = []any{map[string]any{"executionSuccessful": true}}
+		if run, ok := entry.(map[string]any); ok {
+			change(run)
 		}
 	}
 	return writeJSON(reportPath, document)
