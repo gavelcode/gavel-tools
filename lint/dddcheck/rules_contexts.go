@@ -2,7 +2,6 @@ package dddcheck
 
 import (
 	"errors"
-	"slices"
 
 	"github.com/gavelcode/gavel-tools/lint/archtest"
 )
@@ -116,8 +115,4 @@ func tableMessage(owners map[string]string, ownContext, table string) string {
 		return "no context declares this table: declare who owns it in ddd.contexts"
 	}
 	return ""
-}
-
-func hasPersistenceName(name string) bool {
-	return slices.Contains([]string{"Save", "Delete", "Remove", "Update", "Store", "Insert"}, name)
 }

@@ -17,7 +17,7 @@ func checkServicePersistence(checking checkContext, domainScope scope, source Fi
 func persistenceCalls(checking checkContext, source File, qualifier string, callable Callable) []Finding {
 	var findings []Finding
 	for _, invocation := range callable.Calls {
-		if !hasPersistenceName(invocation.Name) {
+		if !isWritingName(invocation.Name) {
 			continue
 		}
 		receiverScope, inDomain := checking.config.classifyDirectory(invocation.Receiver.Directory)
