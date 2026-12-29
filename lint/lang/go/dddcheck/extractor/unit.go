@@ -17,6 +17,8 @@ type packageFacts struct {
 	fields      map[string]map[string]dddcheck.TypeRef
 	functions   map[string]bool
 	results     map[string]dddcheck.TypeRef
+	errorOnly   map[string]bool
+	lastError   map[string]bool
 }
 
 type unit struct {
@@ -58,6 +60,8 @@ func collectPackages(parsed []parsedSource, modulePath string) map[string]packag
 				fields:      map[string]map[string]dddcheck.TypeRef{},
 				functions:   map[string]bool{},
 				results:     map[string]dddcheck.TypeRef{},
+				errorOnly:   map[string]bool{},
+				lastError:   map[string]bool{},
 			}
 			packages[directory] = facts
 		}
@@ -75,13 +79,28 @@ func collectPackages(parsed []parsedSource, modulePath string) map[string]packag
 			facts.constants[name] = true
 		}
 		for _, declaration := range source.syntax.Decls {
-			if function, isFunction := declaration.(*ast.FuncDecl); isFunction && function.Recv == nil {
+			function, isFunction := declaration.(*ast.FuncDecl)
+			if !isFunction {
+				continue
+			}
+			if function.Recv == nil {
 				facts.functions[function.Name.Name] = true
 				facts.results[function.Name.Name] = firstResult(function, aliases, directory)
+				facts.errorOnly[function.Name.Name] = returnsOnlyAnError(function)
+				facts.lastError[function.Name.Name] = returnsAnError(function.Type.Results)
+				continue
 			}
+			key := typeName(function.Recv.List[0].Type) + "." + function.Name.Name
+			facts.errorOnly[key] = returnsOnlyAnError(function)
+			facts.lastError[key] = returnsAnError(function.Type.Results)
 		}
 	}
 	return packages
+}
+
+func returnsOnlyAnError(function *ast.FuncDecl) bool {
+	results := function.Type.Results
+	return results != nil && len(results.List) == 1 && len(results.List[0].Names) <= 1 && returnsAnError(results)
 }
 
 func firstResult(function *ast.FuncDecl, aliases map[string]string, directory string) dddcheck.TypeRef {

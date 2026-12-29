@@ -10,14 +10,20 @@ const blankName = "_"
 
 func buildCallable(function *ast.FuncDecl, current unit) dddcheck.Callable {
 	calls, closures := collectCalls(function, current)
-	return dddcheck.Callable{
+	callable := dddcheck.Callable{
 		Name:         function.Name.Name,
 		Line:         current.lineNumber(function.Name.Pos()),
 		ReturnedType: returnedLocalType(function.Type.Results, current.facts().types),
 		Parameters:   buildParameters(function.Type.Params, current.lineNumber),
 		Calls:        calls,
 		Closures:     closures,
+		Yields:       yieldedType(function.Type.Results, current.facts().types),
+		ReturnsError: returnsAnError(function.Type.Results),
 	}
+	if function.Body != nil {
+		callable.Failures, callable.Handoffs, callable.Sets = scanLoading(function, current).results()
+	}
+	return callable
 }
 
 func returnedLocalType(results *ast.FieldList, localTypes map[string]bool) string {

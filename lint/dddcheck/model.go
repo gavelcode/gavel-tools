@@ -48,6 +48,40 @@ type Callable struct {
 	Parameters   []Parameter `json:"parameters,omitempty"`
 	Calls        []Call      `json:"calls,omitempty"`
 	Closures     []Closure   `json:"closures,omitempty"`
+	Yields       string      `json:"yields,omitempty"`
+	ReturnsError bool        `json:"returns_error,omitempty"`
+	Failures     []Failure   `json:"failures,omitempty"`
+	Handoffs     []Handoff   `json:"handoffs,omitempty"`
+	Sets         []FieldSet  `json:"sets,omitempty"`
+}
+
+type Dependence struct {
+	Parameters      []string `json:"parameters,omitempty"`
+	Fields          []string `json:"fields,omitempty"`
+	MaybeParameters []string `json:"maybe_parameters,omitempty"`
+	MaybeFields     []string `json:"maybe_fields,omitempty"`
+}
+
+type Failure struct {
+	Line      int        `json:"line"`
+	DependsOn Dependence `json:"depends_on"`
+}
+
+type Handoff struct {
+	Name        string       `json:"name"`
+	Line        int          `json:"line"`
+	Plain       bool         `json:"plain,omitempty"`
+	Receiver    TypeRef      `json:"receiver"`
+	Subject     Dependence   `json:"subject,omitzero"`
+	Arguments   []Dependence `json:"arguments,omitempty"`
+	ErrorPassed bool         `json:"error_passed,omitempty"`
+	MaybePassed bool         `json:"maybe_passed,omitempty"`
+	Spread      bool         `json:"spread,omitempty"`
+}
+
+type FieldSet struct {
+	Field string   `json:"field"`
+	From  []string `json:"from"`
 }
 
 type Closure struct {

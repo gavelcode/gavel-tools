@@ -14,7 +14,10 @@ go_library(
 
 go_test(
     name = "wrapper_test",
-    srcs = ["main_test.go"],
+    srcs = [
+        "loading_forms_test.go",
+        "main_test.go",
+    ],
     deps = [
         ":wrapper",
         "@com_github_stretchr_testify//assert",

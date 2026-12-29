@@ -33,6 +33,7 @@ const (
 	RuleQueryWrites       = "D20-query-writes"
 	RuleInterfaceRuns     = "D21-interface-runs-several-use-cases"
 	RuleSQLDecides        = "D22-sql-decides"
+	RuleLoadingChecksLess = "D23-loading-checks-less"
 )
 
 type Finding struct {
@@ -82,6 +83,7 @@ func fileRules() []fileRule {
 		{RuleQueryWrites, checkQueryWrites},
 		{RuleInterfaceRuns, checkInterfaceUseCases},
 		{RuleSQLDecides, checkSQLDecisions},
+		{RuleLoadingChecksLess, checkLoadingChecks},
 	}
 }
 
@@ -149,6 +151,7 @@ type checkContext struct {
 	writes     map[string][]repositoryWrite
 	gateways   map[typeKey]bool
 	interfaces map[string][]Finding
+	loading    map[string][]Finding
 }
 
 type messageKinds struct {
@@ -166,6 +169,7 @@ func newCheckContext(config Config, files []File) checkContext {
 		writes:     indexRepositoryWrites(config, files),
 		gateways:   indexGateways(config, files),
 		interfaces: indexInterfaceFindings(config, files),
+		loading:    indexLoadingFindings(config, files),
 	}
 }
 
