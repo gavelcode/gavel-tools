@@ -5,9 +5,11 @@ import (
 	"encoding/xml"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
+	"github.com/gavelcode/gavel-tools/lint/sarif"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -376,4 +378,115 @@ func TestResolveBazelExternal_ExternalPrefixNoMatch(t *testing.T) {
 	got := resolveBazelExternal("external/nomatch")
 
 	assert.Equal(t, "external/nomatch", got)
+}
+
+const realCPDLexError = `<?xml version="1.0" encoding="UTF-8"?>
+<pmd-cpd xmlns="https://pmd-code.org/schema/cpd-report" pmdVersion="7.24.0" version="1.0.0">
+   <file path="/ws/svc/Ok.java" totalNumberOfTokens="15"/>
+   <error filename="/ws/svc/Lex.java"
+          msg="LexException: Lexical error in file 'Lex.java' at line 3, column 1: &lt;EOF&gt; after : &#34;\&#34;abc; }\n&#34; (in lexical state DEFAULT)">net.sourceforge.pmd.lang.ast.LexException: Lexical error
+	at net.sourceforge.pmd.lang.ast.InternalApiBridge.newLexException(InternalApiBridge.java:25)
+</error>
+   <error filename="/ws/svc/Lex2.java" msg="LexException: second"></error>
+</pmd-cpd>`
+
+func decodeCPD(t *testing.T, body string) pmdCPD {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "cpd.xml")
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
+	report, err := readCPDXML(path)
+	require.NoError(t, err)
+	return report
+}
+
+func TestToSARIF_FilesCPDCouldNotReadMakeTheRunIncomplete(t *testing.T) {
+	got := toSARIF(decodeCPD(t, realCPDLexError))
+
+	invocation := got.Runs[0].Invocations[0]
+	assert.True(t, invocation.ExecutionSuccessful)
+	require.Len(t, invocation.ToolExecutionNotifications, 1)
+	note := invocation.ToolExecutionNotifications[0]
+	assert.Equal(t, "warning", note.Level)
+	assert.Contains(t, note.Message.Text, "2 file(s)")
+	assert.Contains(t, note.Message.Text, "incomplete")
+	assert.Contains(t, note.Message.Text, "/ws/svc/Lex.java")
+	assert.Contains(t, note.Message.Text, "Lexical error in file 'Lex.java' at line 3, column 1")
+}
+
+func TestToSARIF_NoErrorElementsIsASuccessfulRun(t *testing.T) {
+	got := toSARIF(decodeCPD(t, `<pmd-cpd><file path="/ws/a.java" totalNumberOfTokens="3"/></pmd-cpd>`))
+
+	assert.True(t, got.Runs[0].Invocations[0].ExecutionSuccessful)
+	assert.Empty(t, got.Runs[0].Invocations[0].ToolExecutionNotifications)
+}
+
+func TestRun_RealCPDWithAFileItCannotLexIsIncomplete(t *testing.T) {
+	pmd, err := exec.LookPath("pmd")
+	if err != nil {
+		t.Skip("pmd is not available in this environment")
+	}
+	dir := t.TempDir()
+	lex := filepath.Join(dir, "Lex.java")
+	ok := filepath.Join(dir, "Ok.java")
+	require.NoError(t, os.WriteFile(lex, []byte("public class Lex { String s = \"abc; }\n"), 0o644))
+	require.NoError(t, os.WriteFile(ok, []byte("public class Ok { void f() { int x = 1; } }\n"), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(pmd, out, 100, []string{lex, ok}))
+
+	data, readErr := os.ReadFile(out)
+	require.NoError(t, readErr)
+	var document struct {
+		Runs []struct {
+			Invocations []sarif.Invocation `json:"invocations"`
+		} `json:"runs"`
+	}
+	require.NoError(t, json.Unmarshal(data, &document))
+	invocation := document.Runs[0].Invocations[0]
+	assert.True(t, invocation.ExecutionSuccessful)
+	require.Len(t, invocation.ToolExecutionNotifications, 1)
+	assert.Contains(t, invocation.ToolExecutionNotifications[0].Message.Text, "Lex.java")
+}
+
+func TestRun_ExitFiveWithTheReportOnStdoutIsIncompleteNotFailed(t *testing.T) {
+	dir := t.TempDir()
+	xmlFile := filepath.Join(dir, "report.xml")
+	require.NoError(t, os.WriteFile(xmlFile, []byte(realCPDLexError), 0o644))
+	pmd := filepath.Join(dir, "fake-pmd")
+	require.NoError(t, os.WriteFile(pmd, []byte(fmt.Sprintf("#!/bin/sh\ncat %s\nexit 5\n", xmlFile)), 0o755))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(pmd, out, 100, []string{"Lex.java"}))
+
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": true`)
+	assert.Contains(t, string(data), "2 file(s) could not be read by CPD")
+}
+
+func TestRun_ExitOneStaysFailed(t *testing.T) {
+	dir := t.TempDir()
+	xmlFile := filepath.Join(dir, "report.xml")
+	require.NoError(t, os.WriteFile(xmlFile, []byte(realCPDLexError), 0o644))
+	pmd := filepath.Join(dir, "fake-pmd")
+	require.NoError(t, os.WriteFile(pmd, []byte(fmt.Sprintf("#!/bin/sh\ncat %s\nexit 1\n", xmlFile)), 0o755))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(pmd, out, 100, []string{"Lex.java"}))
+
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
+}
+
+func TestRun_ACPDThatCannotBeStartedIsFailed(t *testing.T) {
+	notExecutable := filepath.Join(t.TempDir(), "pmd")
+	require.NoError(t, os.WriteFile(notExecutable, []byte("#!/bin/sh\n"), 0o644))
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(notExecutable, out, 100, []string{"Lex.java"}))
+
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": false`)
 }
