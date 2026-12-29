@@ -175,3 +175,12 @@ func TestConvert_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
 	assert.Contains(t, texts[0], "First: web/a.ts:3: Parsing error: x")
 	assert.NotContains(t, texts[0], "execroot")
 }
+
+func TestConvert_TheLocationIsTheWorkspacePathNotTheCopyInTheSandbox(t *testing.T) {
+	in := `[{"filePath":"/p/sandbox/12/execroot/_main/bazel-out/darwin_arm64-fastbuild/bin/web/a.ts","messages":[{"ruleId":"no-undef","severity":2,"message":"x","line":2,"column":1}]}]`
+
+	out, err := converter.Convert([]byte(in))
+
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"uri": "web/a.ts"`)
+}

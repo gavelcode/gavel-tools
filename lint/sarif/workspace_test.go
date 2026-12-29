@@ -24,6 +24,8 @@ func TestWorkspacePath(t *testing.T) {
 		{"execroot", "/private/var/tmp/_bazel_u/abc/sandbox/darwin-sandbox/12/execroot/_main/web/a.ts", "web/a.ts"},
 		{"execroot of another workspace", "/x/execroot/shop/web/a.ts", "web/a.ts"},
 		{"file uri into execroot", "file:///x/execroot/_main/svc/My%20File.py", "svc/My File.py"},
+		{"copy in the output tree", "/p/sandbox/12/execroot/_main/bazel-out/darwin_arm64-fastbuild/bin/frontend/src/a.ts", "frontend/src/a.ts"},
+		{"output tree without execroot", "bazel-out/k8-fastbuild/bin/frontend/a.ts:31: boom", "frontend/a.ts:31: boom"},
 		{"path with a line in a note", "First: /x/execroot/_main/web/a.ts:3: Parsing error", "First: web/a.ts:3: Parsing error"},
 		{"several paths in a text", "in '/x/execroot/_main/a/B.java' and /y/execroot/_main/c/D.java", "in 'a/B.java' and c/D.java"},
 		{"working directory", filepath.Join(cwd, "pkg", "a.go") + ":4: boom", "pkg/a.go:4: boom"},

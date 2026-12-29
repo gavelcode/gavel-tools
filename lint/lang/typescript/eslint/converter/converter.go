@@ -173,5 +173,5 @@ func level(severity int) string {
 }
 
 func toURI(path string) string {
-	return strings.ReplaceAll(path, "\\", "/")
+	return sarif.WorkspacePath(strings.ReplaceAll(path, "\\", "/"))
 }

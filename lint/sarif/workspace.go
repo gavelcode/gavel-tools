@@ -9,23 +9,27 @@ import (
 )
 
 var (
-	fileURIPattern  = regexp.MustCompile(`file://[^\s'")]*`)
-	execrootPattern = regexp.MustCompile(`(?:[^\s'"():=<>]*/)?execroot/[^/\s'"]+/`)
+	fileURIPattern    = regexp.MustCompile(`file://[^\s'")]*`)
+	outputTreePattern = regexp.MustCompile(`bazel-out/[^/\s'"]+/(?:bin|genfiles)/`)
+	execrootPattern   = regexp.MustCompile(`(?:[^\s'"():=<>]*/)?execroot/[^/\s'"]+/`)
 )
 
-func WorkspacePath(text string) string {
-	text = fileURIPattern.ReplaceAllStringFunc(text, func(uri string) string {
-		path := strings.TrimPrefix(uri, "file://")
-		if decoded, err := url.PathUnescape(path); err == nil {
-			return decoded
-		}
-		return path
-	})
-	text = execrootPattern.ReplaceAllString(text, "")
+func WorkspacePath(content string) string {
+	content = fileURIPattern.ReplaceAllStringFunc(content, decodeFileURI)
 	for _, directory := range workingDirectories() {
-		text = strings.ReplaceAll(text, directory+"/", "")
+		content = strings.ReplaceAll(content, directory+"/", "")
 	}
-	return text
+	content = execrootPattern.ReplaceAllString(content, "")
+	content = outputTreePattern.ReplaceAllString(content, "")
+	return content
+}
+
+func decodeFileURI(uri string) string {
+	path := strings.TrimPrefix(uri, "file://")
+	if decoded, err := url.PathUnescape(path); err == nil {
+		return decoded
+	}
+	return path
 }
 
 func workingDirectories() []string {
