@@ -42,6 +42,16 @@ def _has_rust_srcs(ctx):
                 return True
     return False
 
+def _crate_root(ctx):
+    declared = getattr(ctx.rule.file, "crate_root", None)
+    if declared:
+        return declared.path
+    sources = [f for src in ctx.rule.attr.srcs for f in src.files.to_list() if f.extension == "rs"]
+    for source in sources:
+        if source.basename in ("lib.rs", "main.rs"):
+            return source.path
+    return sources[0].path if sources else ""
+
 def _fail_loudly(ctx, transitive):
     """Emits a failed-execution SARIF (shape of sarif.WriteFailed) instead of silence."""
     output = ctx.actions.declare_file(_safe_output_name(ctx.label) + ".clippy.sarif")
@@ -99,6 +109,8 @@ def _impl(target, ctx):
             diagnostics_file.path,
             "--out",
             output.path,
+            "--root",
+            _crate_root(ctx),
         ],
         mnemonic = "GavelRustClippySARIF",
         progress_message = "Converting Clippy output to SARIF for %s" % ctx.label,
