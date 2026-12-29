@@ -22,6 +22,11 @@ through a Go converter (`lint/lang/typescript/eslint/converter`) because the npm
 SARIF formatter will not resolve inside the sandbox; Clippy is converted from its
 JSON the same way.
 
+A wrapper never reports a run it could not complete as clean: a tool that failed is
+`executionSuccessful: false`, and one that skipped a file or cut its output is
+`true` with a warning-level notification, as in the
+[SARIF contract](bridge.md#sarif-contract).
+
 ## What the platform's parser requires
 
 The per-result contract (non-empty `ruleId`, location, message, level, failed-run

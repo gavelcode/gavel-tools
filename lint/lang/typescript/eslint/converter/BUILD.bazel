@@ -5,6 +5,7 @@ go_library(
     srcs = ["converter.go"],
     importpath = "github.com/gavelcode/gavel-tools/lint/lang/typescript/eslint/converter",
     visibility = ["//visibility:public"],
+    deps = ["//lint/sarif"],
 )
 
 go_test(

@@ -69,7 +69,60 @@ func run(pythonPath, sitePackages, outputPath string, files []string) error {
 	if err := cmd.Run(); err != nil {
 		return sarif.WriteFailed(outputPath, "bandit", fmt.Sprintf("bandit failed to run: %v", err))
 	}
-	return sarif.MarkSuccessful(outputPath)
+	return finalize(outputPath)
+}
+
+func finalize(outputPath string) error {
+	return sarif.Amend(outputPath, func(run map[string]any) {
+		if _, exists := run["invocations"]; !exists {
+			run["invocations"] = []any{map[string]any{"executionSuccessful": true}}
+		}
+		invocations, _ := run["invocations"].([]any)
+		for _, invocationEntry := range invocations {
+			invocation, _ := invocationEntry.(map[string]any)
+			skipped := skippedFiles(invocation)
+			if len(skipped) == 0 {
+				continue
+			}
+			degraded := sarif.Degraded(fmt.Sprintf(
+				"%d file(s) were skipped by bandit; results are incomplete. First: %s",
+				len(skipped), skipped[0]))
+			invocation["toolExecutionNotifications"] = append(existingNotifications(invocation), degraded.ToolExecutionNotifications[0])
+		}
+	})
+}
+
+func existingNotifications(invocation map[string]any) []any {
+	notes, _ := invocation["toolExecutionNotifications"].([]any)
+	return notes
+}
+
+func skippedFiles(invocation map[string]any) []string {
+	var skipped []string
+	notes, _ := invocation["toolConfigurationNotifications"].([]any)
+	for _, noteEntry := range notes {
+		notification, _ := noteEntry.(map[string]any)
+		level, _ := notification["level"].(string)
+		if level != "error" && level != "warning" {
+			continue
+		}
+		message, _ := notification["message"].(map[string]any)
+		text, _ := message["text"].(string)
+		skipped = append(skipped, fmt.Sprintf("%s: %s", noteURI(notification), text))
+	}
+	return skipped
+}
+
+func noteURI(notification map[string]any) string {
+	locations, _ := notification["locations"].([]any)
+	if len(locations) == 0 {
+		return "unknown file"
+	}
+	location, _ := locations[0].(map[string]any)
+	physical, _ := location["physicalLocation"].(map[string]any)
+	artifact, _ := physical["artifactLocation"].(map[string]any)
+	uri, _ := artifact["uri"].(string)
+	return uri
 }
 
 func buildArgs(outputPath string, files []string) []string {

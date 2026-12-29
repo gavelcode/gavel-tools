@@ -17,6 +17,14 @@ import (
 type bugCollection struct {
 	Version string        `xml:"version,attr"`
 	Bugs    []bugInstance `xml:"BugInstance"`
+	Errors  analysisError `xml:"Errors"`
+}
+
+type analysisError struct {
+	Count    int `xml:"errors,attr"`
+	Messages []struct {
+		Text string `xml:"ErrorMessage"`
+	} `xml:"Error"`
 }
 
 type bugInstance struct {
@@ -26,6 +34,12 @@ type bugInstance struct {
 	LongMessage string       `xml:"LongMessage"`
 	Short       string       `xml:"ShortMessage"`
 	SourceLine  []sourceLine `xml:"SourceLine"`
+	Methods     []located    `xml:"Method"`
+	Classes     []located    `xml:"Class"`
+}
+
+type located struct {
+	SourceLine []sourceLine `xml:"SourceLine"`
 }
 
 type sourceLine struct {
@@ -99,6 +113,9 @@ const (
 func Main(arguments []string) int {
 	flags := flag.NewFlagSet("spotbugs", flag.ExitOnError)
 	spotbugs := flags.String("spotbugs", "", "Path to the pinned SpotBugs executable")
+	var sources stringList
+	flags.Var(&sources, "src", "Workspace path of a source file of the target (repeatable)")
+	auxClasspath := flags.String("auxclasspath", "", "Compile classpath of the target (colon-separated)")
 	outputPath := flags.String("out", "", "SARIF output path")
 	_ = flags.Parse(arguments)
 
@@ -112,14 +129,23 @@ func Main(arguments []string) int {
 		return missingArgCode
 	}
 
-	if err := run(*spotbugs, *outputPath, jarFiles); err != nil {
+	if err := run(*spotbugs, *outputPath, jarFiles, sources, *auxClasspath); err != nil {
 		fmt.Fprintf(os.Stderr, "run spotbugs: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func run(spotbugs, outputPath string, jarFiles []string) error {
+type stringList []string
+
+func (list *stringList) String() string { return strings.Join(*list, ",") }
+
+func (list *stringList) Set(value string) error {
+	*list = append(*list, value)
+	return nil
+}
+
+func run(spotbugs, outputPath string, jarFiles, sources []string, auxClasspath string) error {
 	if err := os.MkdirAll(filepath.Dir(outputPath), dirPermission); err != nil {
 		return fmt.Errorf("create output dir: %w", err)
 	}
@@ -134,12 +160,16 @@ func run(spotbugs, outputPath string, jarFiles []string) error {
 
 	xmlPath := outputPath + ".xml"
 	defer func() { _ = os.Remove(xmlPath) }()
-	arguments := append([]string{
+	arguments := []string{
 		"-textui",
 		"-xml:withMessages",
 		"-output",
 		xmlPath,
-	}, jarFiles...)
+	}
+	if auxClasspath != "" {
+		arguments = append(arguments, "-auxclasspath", auxClasspath)
+	}
+	arguments = append(arguments, jarFiles...)
 	cmd := exec.Command(spotbugs, arguments...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -152,7 +182,7 @@ func run(spotbugs, outputPath string, jarFiles []string) error {
 	if err != nil {
 		return writeSARIF(outputPath, failedSARIF(fmt.Sprintf("SpotBugs output could not be parsed: %v", err)))
 	}
-	return writeSARIF(outputPath, toSARIF(bugReport))
+	return writeSARIF(outputPath, toSARIF(bugReport, sources))
 }
 
 func readXML(filePath string) (bugCollection, error) {
@@ -167,7 +197,7 @@ func readXML(filePath string) (bugCollection, error) {
 	return bugReport, nil
 }
 
-func toSARIF(bugReport bugCollection) sarifLog {
+func toSARIF(bugReport bugCollection, sources []string) sarifLog {
 	rules := make(map[string]sarifRule)
 	results := make([]sarifResult, 0, len(bugReport.Bugs))
 	for _, bugInstance := range bugReport.Bugs {
@@ -178,7 +208,7 @@ func toSARIF(bugReport bugCollection) sarifLog {
 				Text: bugInstance.Short,
 			},
 		}
-		results = append(results, toResult(bugInstance))
+		results = append(results, toResult(bugInstance, sources))
 	}
 
 	return sarifLog{
@@ -193,9 +223,24 @@ func toSARIF(bugReport bugCollection) sarifLog {
 				},
 			},
 			Results:     results,
-			Invocations: []sarif.Invocation{sarif.Successful()},
+			Invocations: []sarif.Invocation{invocationFor(bugReport.Errors)},
 		}},
 	}
+}
+
+func invocationFor(failures analysisError) sarif.Invocation {
+	if failures.Count == 0 && len(failures.Messages) == 0 {
+		return sarif.Successful()
+	}
+	count := failures.Count
+	if count == 0 {
+		count = len(failures.Messages)
+	}
+	note := fmt.Sprintf("SpotBugs reported %d analysis error(s); results are incomplete", count)
+	if len(failures.Messages) > 0 {
+		note += ". First: " + strings.TrimSpace(failures.Messages[0].Text)
+	}
+	return sarif.Degraded(note)
 }
 
 func failedSARIF(reason string) sarifLog {
@@ -210,7 +255,7 @@ func failedSARIF(reason string) sarifLog {
 	}
 }
 
-func toResult(bugInstance bugInstance) sarifResult {
+func toResult(bugInstance bugInstance, sources []string) sarifResult {
 	message := bugInstance.LongMessage
 	if message == "" {
 		message = bugInstance.Short
@@ -219,27 +264,59 @@ func toResult(bugInstance bugInstance) sarifResult {
 		RuleID:    bugInstance.Type,
 		Level:     levelForPriority(bugInstance.Priority),
 		Message:   sarifMessage{Text: message},
-		Locations: locationsFor(bugInstance.SourceLine),
+		Locations: locationsFor(bugInstance, sources),
 	}
 }
 
-func locationsFor(lines []sourceLine) []sarifLocation {
-	if len(lines) == 0 {
-		return nil
-	}
-	lineText := lines[0]
-	if lineText.SourcePath == "" {
+func locationsFor(instance bugInstance, sources []string) []sarifLocation {
+	lineText, ok := pickLine(instance)
+	if !ok {
 		return nil
 	}
 	return []sarifLocation{{
 		PhysicalLocation: sarifPhysicalLocation{
-			ArtifactLocation: sarifArtifactLocation{URI: filepath.ToSlash(lineText.SourcePath)},
+			ArtifactLocation: sarifArtifactLocation{URI: workspacePath(filepath.ToSlash(lineText.SourcePath), sources)},
 			Region: sarifRegion{
 				StartLine: lineText.Start,
 				EndLine:   lineText.End,
 			},
 		},
 	}}
+}
+
+func pickLine(instance bugInstance) (sourceLine, bool) {
+	var candidates []sourceLine
+	candidates = append(candidates, instance.SourceLine...)
+	for _, method := range instance.Methods {
+		candidates = append(candidates, method.SourceLine...)
+	}
+	for _, class := range instance.Classes {
+		candidates = append(candidates, class.SourceLine...)
+	}
+	var withPath []sourceLine
+	for _, candidate := range candidates {
+		if candidate.SourcePath == "" {
+			continue
+		}
+		if candidate.Start > 0 {
+			return candidate, true
+		}
+		withPath = append(withPath, candidate)
+	}
+	if len(withPath) == 0 {
+		return sourceLine{}, false
+	}
+	return withPath[0], true
+}
+
+func workspacePath(packagePath string, sources []string) string {
+	for _, source := range sources {
+		normalized := filepath.ToSlash(source)
+		if normalized == packagePath || strings.HasSuffix(normalized, "/"+packagePath) {
+			return normalized
+		}
+	}
+	return packagePath
 }
 
 func levelForPriority(priority string) string {

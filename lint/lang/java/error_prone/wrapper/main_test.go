@@ -1,11 +1,14 @@
 package wrapper
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gavelcode/gavel-tools/lint/sarif"
@@ -379,14 +382,14 @@ func TestDetectCompilerErrors_OnlyErrorProneFindings(t *testing.T) {
 }
 
 func TestExecutionInvocation_CleanRun(t *testing.T) {
-	inv := executionInvocation(nil, nil)
+	inv := executionInvocation(nil, nil, "", nil)
 
 	assert.True(t, inv.ExecutionSuccessful)
 	assert.Empty(t, inv.ToolExecutionNotifications)
 }
 
 func TestExecutionInvocation_CompileErrorsAreDegradedNotFailed(t *testing.T) {
-	inv := executionInvocation(nil, []string{"Foo.java:1: error: package x does not exist"})
+	inv := executionInvocation(nil, []string{"Foo.java:1: error: package x does not exist"}, "", nil)
 
 	assert.True(t, inv.ExecutionSuccessful,
 		"Error Prone ran; a target that will not fully compile (annotation processors) is incomplete, not a tool failure that should gate the verdict")
@@ -396,7 +399,7 @@ func TestExecutionInvocation_CompileErrorsAreDegradedNotFailed(t *testing.T) {
 }
 
 func TestExecutionInvocation_LaunchFailureIsHardFailure(t *testing.T) {
-	inv := executionInvocation(errors.New("exec format error"), nil)
+	inv := executionInvocation(errors.New("exec format error"), nil, "", nil)
 
 	assert.False(t, inv.ExecutionSuccessful)
 	require.NotEmpty(t, inv.ToolExecutionNotifications)
@@ -404,7 +407,7 @@ func TestExecutionInvocation_LaunchFailureIsHardFailure(t *testing.T) {
 }
 
 func TestExecutionInvocation_LaunchFailureKeepsCompileContext(t *testing.T) {
-	inv := executionInvocation(errors.New("exec format error"), []string{"Foo.java:1: error: package x does not exist"})
+	inv := executionInvocation(errors.New("exec format error"), []string{"Foo.java:1: error: package x does not exist"}, "", nil)
 
 	assert.False(t, inv.ExecutionSuccessful,
 		"a javac that could not launch is a hard failure even when compile errors were also detected")
@@ -422,4 +425,183 @@ func TestToSARIF_Invocation(t *testing.T) {
 	assert.False(t, failed.Runs[0].Invocations[0].ExecutionSuccessful)
 	require.Len(t, failed.Runs[0].Invocations[0].ToolExecutionNotifications, 1)
 	assert.Equal(t, "error", failed.Runs[0].Invocations[0].ToolExecutionNotifications[0].Level)
+}
+
+func exitError(t *testing.T) error {
+	t.Helper()
+	err := exec.Command("sh", "-c", "exit 1").Run()
+	var exitErr *exec.ExitError
+	require.ErrorAs(t, err, &exitErr)
+	return err
+}
+
+func TestExecutionInvocation_ExitWithoutDiagnosticIsFailed(t *testing.T) {
+	stderr := "error: plug-in not found: ErrorProne\n1 error\n"
+
+	inv := executionInvocation(exitError(t), nil, stderr, nil)
+
+	assert.False(t, inv.ExecutionSuccessful)
+	require.Len(t, inv.ToolExecutionNotifications, 1)
+	assert.Equal(t, "error", inv.ToolExecutionNotifications[0].Level)
+	assert.Contains(t, inv.ToolExecutionNotifications[0].Message.Text, "error: plug-in not found: ErrorProne")
+}
+
+func TestExecutionInvocation_CrashSaysItsFirstLine(t *testing.T) {
+	stderr := "\nException in thread \"main\" java.lang.NoClassDefFoundError: com/google/errorprone/Foo\n\tat java.base/java.lang.ClassLoader.defineClass1(Native Method)\n"
+
+	inv := executionInvocation(exitError(t), nil, stderr, nil)
+
+	assert.False(t, inv.ExecutionSuccessful)
+	assert.Contains(t, inv.ToolExecutionNotifications[0].Message.Text, "NoClassDefFoundError")
+}
+
+func TestExecutionInvocation_ExitWithoutAnyOutputIsFailed(t *testing.T) {
+	inv := executionInvocation(exitError(t), nil, "", nil)
+
+	assert.False(t, inv.ExecutionSuccessful)
+	require.Len(t, inv.ToolExecutionNotifications, 1)
+	assert.Contains(t, inv.ToolExecutionNotifications[0].Message.Text, "exit")
+}
+
+func TestExecutionInvocation_ExitWithErrorFindingIsSuccessful(t *testing.T) {
+	findings := []finding{{File: "A.java", Line: 3, Level: "error", RuleID: "MustBeClosedChecker", Message: "x"}}
+
+	inv := executionInvocation(exitError(t), nil, "A.java:3: error: [MustBeClosedChecker] x\n1 error\n", findings)
+
+	assert.True(t, inv.ExecutionSuccessful)
+	assert.Empty(t, inv.ToolExecutionNotifications)
+}
+
+func TestExecutionInvocation_ExitWithCompileErrorStaysDegraded(t *testing.T) {
+	inv := executionInvocation(exitError(t), []string{"A.java:1: error: cannot find symbol"}, "A.java:1: error: cannot find symbol\n", nil)
+
+	assert.True(t, inv.ExecutionSuccessful)
+	assert.Equal(t, "warning", inv.ToolExecutionNotifications[0].Level)
+}
+
+func TestExecutionInvocation_TruncatedWarningsAreIncomplete(t *testing.T) {
+	stderr := "100 warnings\nonly showing the first 100 warnings, of 150 total; use -Xmaxwarns if you would like to see more\n"
+
+	inv := executionInvocation(nil, nil, stderr, nil)
+
+	assert.True(t, inv.ExecutionSuccessful)
+	require.Len(t, inv.ToolExecutionNotifications, 1)
+	assert.Equal(t, "warning", inv.ToolExecutionNotifications[0].Level)
+	assert.Contains(t, inv.ToolExecutionNotifications[0].Message.Text, "only showing the first 100 warnings")
+}
+
+func TestBuildJavacArgs_LiftsTheDiagnosticLimits(t *testing.T) {
+	args := buildJavacArgs("/ep.jar", "", "/tmp/out", "/tmp/files.txt")
+
+	assert.Contains(t, args, "-Xmaxwarns")
+	assert.Contains(t, args, "-Xmaxerrs")
+	for _, flag := range []string{"-Xmaxwarns", "-Xmaxerrs"} {
+		for index, arg := range args {
+			if arg == flag {
+				assert.Equal(t, "2147483647", args[index+1])
+			}
+		}
+	}
+}
+
+func realJavac(t *testing.T) string {
+	t.Helper()
+	javac, err := findJavac()
+	if err != nil {
+		t.Skip("javac not available in this environment")
+	}
+	return javac
+}
+
+func stubErrorProneJar(t *testing.T, javac string) string {
+	t.Helper()
+	dir := t.TempDir()
+	source := filepath.Join(dir, "Stub.java")
+	require.NoError(t, os.WriteFile(source, []byte(`import com.sun.source.util.JavacTask;
+import com.sun.source.util.Plugin;
+
+public class Stub implements Plugin {
+  public String getName() { return "ErrorProne"; }
+  public void init(JavacTask task, String... args) {}
+}
+`), 0o644))
+	output, err := exec.Command(javac, "-d", dir, source).CombinedOutput()
+	require.NoError(t, err, string(output))
+	class, err := os.ReadFile(filepath.Join(dir, "Stub.class"))
+	require.NoError(t, err)
+	jarPath := filepath.Join(dir, "stub.jar")
+	jarFile, err := os.Create(jarPath)
+	require.NoError(t, err)
+	archive := zip.NewWriter(jarFile)
+	for name, body := range map[string][]byte{
+		"Stub.class": class,
+		"META-INF/services/com.sun.source.util.Plugin": []byte("Stub\n"),
+	} {
+		entry, createErr := archive.Create(name)
+		require.NoError(t, createErr)
+		_, writeErr := entry.Write(body)
+		require.NoError(t, writeErr)
+	}
+	require.NoError(t, archive.Close())
+	require.NoError(t, jarFile.Close())
+	return jarPath
+}
+
+func readInvocation(t *testing.T, path string) (map[string]any, []any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	run := document["runs"].([]any)[0].(map[string]any)
+	return run["invocations"].([]any)[0].(map[string]any), run["results"].([]any)
+}
+
+func TestRun_UnknownPluginWithRealJavacIsFailed(t *testing.T) {
+	javac := realJavac(t)
+	dir := t.TempDir()
+	source := filepath.Join(dir, "A.java")
+	require.NoError(t, os.WriteFile(source, []byte("public class A {}\n"), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(filepath.Join(dir, "missing.jar"), "", javac, out, "", []string{source}))
+
+	invocation, results := readInvocation(t, out)
+	assert.Equal(t, false, invocation["executionSuccessful"])
+	assert.Empty(t, results)
+	note := invocation["toolExecutionNotifications"].([]any)[0].(map[string]any)
+	assert.Contains(t, note["message"].(map[string]any)["text"], "plug-in not found")
+}
+
+func TestRun_MoreThanAHundredWarningsWithRealJavacAreAllReported(t *testing.T) {
+	javac := realJavac(t)
+	jar := stubErrorProneJar(t, javac)
+	dir := t.TempDir()
+	var body strings.Builder
+	body.WriteString("public class B {\n")
+	for index := range 150 {
+		fmt.Fprintf(&body, "  int f%d(int x) { return (int) x; }\n", index)
+	}
+	body.WriteString("}\n")
+	source := filepath.Join(dir, "B.java")
+	require.NoError(t, os.WriteFile(source, []byte(body.String()), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+	t.Setenv("JDK_JAVAC_OPTIONS", "-Xlint:all")
+
+	require.NoError(t, run(jar, "", javac, out, "", []string{source}))
+
+	invocation, results := readInvocation(t, out)
+	assert.Equal(t, 150, len(results))
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	assert.Nil(t, invocation["toolExecutionNotifications"])
+}
+
+func TestExecutionInvocation_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	stderr := "error: cannot read /p/sandbox/12/execroot/_main/svc/Foo.java\n1 error\n"
+
+	inv := executionInvocation(exitError(t), nil, stderr, nil)
+
+	text := inv.ToolExecutionNotifications[0].Message.Text
+	assert.Contains(t, text, "cannot read svc/Foo.java")
+	assert.NotContains(t, text, "execroot")
 }

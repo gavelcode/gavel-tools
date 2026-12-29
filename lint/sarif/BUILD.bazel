@@ -6,6 +6,7 @@ go_library(
         "report.go",
         "sarif.go",
         "validate.go",
+        "workspace.go",
     ],
     importpath = "github.com/gavelcode/gavel-tools/lint/sarif",
     visibility = ["//visibility:public"],
@@ -17,6 +18,7 @@ go_test(
         "report_test.go",
         "sarif_test.go",
         "validate_test.go",
+        "workspace_test.go",
     ],
     embed = [":sarif"],
     deps = [

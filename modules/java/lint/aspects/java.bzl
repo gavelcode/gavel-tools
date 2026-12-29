@@ -152,22 +152,22 @@ def _java_spotbugs_aspect_impl(target, ctx):
         return [_empty_output_groups(transitive)]
 
     java_runtime = ctx.toolchains["@bazel_tools//tools/jdk:runtime_toolchain_type"].java_runtime
+    compile_jars = target[JavaInfo].transitive_compile_time_jars
 
     output = ctx.actions.declare_file(_safe_output_name(ctx.label) + ".spotbugs.sarif")
+    arguments = ["spotbugs", "--spotbugs", ctx.file._spotbugs.path, "--out", output.path]
+    for src in _collect_java_srcs(ctx):
+        arguments.extend(["--src", src.path])
+    arguments.extend(["--auxclasspath", ":".join([jar.path for jar in compile_jars.to_list()])])
+
     ctx.actions.run(
         executable = gavel_lint_binary(ctx),
         inputs = depset(
             direct = jars + _lint_config_files(ctx),
-            transitive = [java_runtime.files],
+            transitive = [java_runtime.files, compile_jars],
         ),
         outputs = [output],
-        arguments = [
-            "spotbugs",
-            "--spotbugs",
-            ctx.file._spotbugs.path,
-            "--out",
-            output.path,
-        ] + [jar.path for jar in jars],
+        arguments = arguments + [jar.path for jar in jars],
         mnemonic = "GavelJavaSpotBugsSARIF",
         progress_message = "Generating SpotBugs submission for %s" % ctx.label,
         env = _jvm_env(java_runtime),

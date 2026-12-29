@@ -90,8 +90,11 @@ gate_gazelle() {
   if [ -n "${changed}" ]; then
     fail "gazelle: BUILD files are stale — run .github/ci/fmt.sh"
     printf '%s\n' "${changed}"
-    # shellcheck disable=SC2086
-    git checkout -- ${changed} 2>/dev/null || true
+    local stale=() path
+    while IFS= read -r path; do
+      stale+=("${path}")
+    done <<<"${changed}"
+    git checkout -- "${stale[@]}" 2>/dev/null || true
     record "gazelle"
   else
     pass "gazelle: up to date"
@@ -141,7 +144,7 @@ import json, re, sys
 directive = re.compile(r"^\s*# (gazelle:|shellcheck )|# keep$")
 for run in json.load(open(sys.argv[1]))["runs"]:
     for invocation in run.get("invocations", []):
-        if not invocation["executionSuccessful"]:
+        if not invocation["executionSuccessful"] or invocation.get("toolExecutionNotifications"):
             print("the detector could not read every file")
     for result in run["results"]:
         if result["ruleId"] != "nocomments/comment":

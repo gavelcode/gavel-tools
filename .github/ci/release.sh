@@ -20,7 +20,7 @@ die() {
 
 VERSION="${1:-}"
 [ -n "${VERSION}" ] || die "usage: bash .github/ci/release.sh X.Y.Z"
-echo "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' ||
+grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<<"${VERSION}" ||
   die "VERSION must be semver X.Y.Z (got '${VERSION}')"
 TAG="v${VERSION}"
 

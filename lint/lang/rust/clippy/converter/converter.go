@@ -4,13 +4,17 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"regexp"
 	"strings"
+
+	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
 
-func Convert(input []byte) ([]byte, error) {
-	diagnostics := parseDiagnostics(input)
-	sarif := toSARIF(diagnostics)
-	return json.MarshalIndent(sarif, "", "  ")
+func Convert(input []byte, rootFile string) ([]byte, error) {
+	parsed := parseDiagnostics(input, rootFile)
+	report := toSARIF(parsed.diagnostics, parsed.invocation())
+	return json.MarshalIndent(report, "", "  ")
 }
 
 type diagnostic struct {
@@ -45,46 +49,117 @@ type rustcSpan struct {
 	IsPrimary   bool   `json:"is_primary"`
 }
 
-func parseDiagnostics(data []byte) []diagnostic {
-	var result []diagnostic
-	scanner := bufio.NewScanner(bytes.NewReader(data))
-	for scanner.Scan() {
-		inputLine := bytes.TrimSpace(scanner.Bytes())
-		if len(inputLine) == 0 {
-			continue
-		}
+type parsed struct {
+	diagnostics     []diagnostic
+	unreadable      int
+	firstUnreadable int
+	compilerErrors  int
+	firstCompiler   string
+}
 
-		var parsedMessage rustcMessage
-		if err := json.Unmarshal(inputLine, &parsedMessage); err != nil {
-			continue
-		}
-		if parsedMessage.MessageType != "diagnostic" {
-			continue
-		}
-		if parsedMessage.Code == nil || parsedMessage.Code.Code == "" {
-			continue
-		}
-		if parsedMessage.Level != "warning" && parsedMessage.Level != "error" {
-			continue
-		}
-
-		sourceSpan := primarySpan(parsedMessage.Spans)
-		if sourceSpan == nil {
-			continue
-		}
-
-		result = append(result, diagnostic{
-			RuleID:    parsedMessage.Code.Code,
-			Level:     parsedMessage.Level,
-			Message:   parsedMessage.Message,
-			FilePath:  sourceSpan.FileName,
-			StartLine: sourceSpan.LineStart,
-			StartCol:  sourceSpan.ColumnStart,
-			EndLine:   sourceSpan.LineEnd,
-			EndCol:    sourceSpan.ColumnEnd,
-		})
+func (p parsed) invocation() sarif.Invocation {
+	var notes []string
+	if p.unreadable > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d line(s) of Clippy output start as JSON but could not be read; results are incomplete. First: line %d",
+			p.unreadable, p.firstUnreadable))
 	}
-	return result
+	if p.compilerErrors > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"the compiler reported %d error(s), so the crate was not fully analysed; results are incomplete. First: %s",
+			p.compilerErrors, p.firstCompiler))
+	}
+	if len(notes) == 0 {
+		return sarif.Successful()
+	}
+	return sarif.Degraded(notes...)
+}
+
+func parseDiagnostics(data []byte, rootFile string) parsed {
+	var result parsed
+	reader := bufio.NewReader(bytes.NewReader(data))
+	for lineNumber := 1; ; lineNumber++ {
+		rawLine, readErr := reader.ReadBytes('\n')
+		inputLine := bytes.TrimSpace(rawLine)
+		if len(inputLine) > 0 {
+			result.add(inputLine, lineNumber, rootFile)
+		}
+		if readErr != nil {
+			return result
+		}
+	}
+}
+
+func (p *parsed) add(inputLine []byte, lineNumber int, rootFile string) {
+	parsedMessage, ok := p.decode(inputLine, lineNumber)
+	if !ok {
+		return
+	}
+	sourceSpan := primarySpan(parsedMessage.Spans)
+	if isCompilerError(parsedMessage) {
+		if p.compilerErrors == 0 {
+			p.firstCompiler = describeCompilerError(parsedMessage, sourceSpan)
+		}
+		p.compilerErrors++
+	}
+	if entry, found := lintDiagnostic(parsedMessage, sourceSpan, rootFile); found {
+		p.diagnostics = append(p.diagnostics, entry)
+	}
+}
+
+func (p *parsed) decode(inputLine []byte, lineNumber int) (rustcMessage, bool) {
+	var parsedMessage rustcMessage
+	if err := json.Unmarshal(inputLine, &parsedMessage); err != nil {
+		if inputLine[0] == '{' {
+			if p.unreadable == 0 {
+				p.firstUnreadable = lineNumber
+			}
+			p.unreadable++
+		}
+		return parsedMessage, false
+	}
+	return parsedMessage, parsedMessage.MessageType == "diagnostic"
+}
+
+func lintDiagnostic(parsedMessage rustcMessage, sourceSpan *rustcSpan, rootFile string) (diagnostic, bool) {
+	if parsedMessage.Code == nil || parsedMessage.Code.Code == "" {
+		return diagnostic{}, false
+	}
+	if parsedMessage.Level != "warning" && parsedMessage.Level != "error" {
+		return diagnostic{}, false
+	}
+	if sourceSpan == nil {
+		if rootFile == "" {
+			return diagnostic{}, false
+		}
+		sourceSpan = &rustcSpan{FileName: rootFile, LineStart: 1, LineEnd: 1, ColumnStart: 1, ColumnEnd: 1}
+	}
+	return diagnostic{
+		RuleID:    parsedMessage.Code.Code,
+		Level:     parsedMessage.Level,
+		Message:   parsedMessage.Message,
+		FilePath:  sourceSpan.FileName,
+		StartLine: sourceSpan.LineStart,
+		StartCol:  sourceSpan.ColumnStart,
+		EndLine:   sourceSpan.LineEnd,
+		EndCol:    sourceSpan.ColumnEnd,
+	}, true
+}
+
+var compilerErrorCode = regexp.MustCompile(`^E\d+$`)
+
+func isCompilerError(message rustcMessage) bool {
+	if message.Level != "error" || strings.HasPrefix(message.Message, "aborting due to") {
+		return false
+	}
+	return message.Code == nil || message.Code.Code == "" || compilerErrorCode.MatchString(message.Code.Code)
+}
+
+func describeCompilerError(message rustcMessage, sourceSpan *rustcSpan) string {
+	if sourceSpan == nil {
+		return message.Message
+	}
+	return fmt.Sprintf("%s (%s:%d)", message.Message, sourceSpan.FileName, sourceSpan.LineStart)
 }
 
 func primarySpan(spans []rustcSpan) *rustcSpan {
@@ -106,8 +181,9 @@ type sarifReport struct {
 }
 
 type sarifRun struct {
-	Tool    sarifTool     `json:"tool"`
-	Results []sarifResult `json:"results"`
+	Tool        sarifTool          `json:"tool"`
+	Results     []sarifResult      `json:"results"`
+	Invocations []sarif.Invocation `json:"invocations"`
 }
 
 type sarifTool struct {
@@ -154,7 +230,7 @@ type sarifRegion struct {
 	EndColumn   int `json:"endColumn"`
 }
 
-func toSARIF(diagnostics []diagnostic) sarifReport {
+func toSARIF(diagnostics []diagnostic, invocation sarif.Invocation) sarifReport {
 	ruleSet := make(map[string]bool)
 	var rules []sarifRule
 	var results []sarifResult
@@ -198,7 +274,8 @@ func toSARIF(diagnostics []diagnostic) sarifReport {
 				Name:  "clippy",
 				Rules: rules,
 			}},
-			Results: results,
+			Results:     results,
+			Invocations: []sarif.Invocation{invocation},
 		}},
 	}
 }

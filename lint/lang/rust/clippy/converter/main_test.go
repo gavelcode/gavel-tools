@@ -49,3 +49,18 @@ func TestMain_ConvertsDiagnosticsToSarif(t *testing.T) {
 func TestMain_UnknownFlagIsUsageError(t *testing.T) {
 	assert.Equal(t, 2, Main([]string{"--bogus"}))
 }
+
+func TestMain_RootFileReceivesWholeCrateLints(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "d.json")
+	out := filepath.Join(dir, "o.sarif")
+	lint := `{"$message_type":"diagnostic","message":"multiple versions","code":{"code":"clippy::multiple_crate_versions","explanation":null},"level":"warning","spans":[],"children":[],"rendered":""}` + "\n"
+	require.NoError(t, os.WriteFile(in, []byte(lint), 0o644))
+
+	code := Main([]string{"--in", in, "--out", out, "--root", "pkg/src/lib.rs"})
+
+	assert.Equal(t, 0, code)
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"uri": "pkg/src/lib.rs"`)
+}

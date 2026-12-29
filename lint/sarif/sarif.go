@@ -31,7 +31,7 @@ func withNotifications(successful bool, level string, notes []string) Invocation
 	for _, note := range notes {
 		invocation.ToolExecutionNotifications = append(invocation.ToolExecutionNotifications, Notification{
 			Level:   level,
-			Message: Message{Text: note},
+			Message: Message{Text: WorkspacePath(note)},
 		})
 	}
 	return invocation

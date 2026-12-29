@@ -62,7 +62,77 @@ func run(ruffPath, outputPath string, files []string) error {
 	if err := cmd.Run(); err != nil {
 		return sarif.WriteFailed(outputPath, "ruff", fmt.Sprintf("ruff failed to run: %v", err))
 	}
-	return sarif.MarkSuccessful(outputPath)
+	return finalize(outputPath)
+}
+
+const syntaxErrorRuleID = "invalid-syntax"
+
+func finalize(outputPath string) error {
+	return sarif.Amend(outputPath, func(runEntry map[string]any) {
+		syntax := collectSyntaxErrors(runEntry)
+		if _, exists := runEntry["invocations"]; !exists {
+			runEntry["invocations"] = []any{invocationFor(syntax)}
+		}
+	})
+}
+
+type syntaxErrors struct {
+	files int
+	first string
+}
+
+func collectSyntaxErrors(runEntry map[string]any) syntaxErrors {
+	var found syntaxErrors
+	filesSeen := map[string]bool{}
+	results, _ := runEntry["results"].([]any)
+	for _, entry := range results {
+		result, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		ruleID, _ := result["ruleId"].(string)
+		if ruleID == "" {
+			ruleID = syntaxErrorRuleID
+			result["ruleId"] = ruleID
+		}
+		if ruleID != syntaxErrorRuleID {
+			continue
+		}
+		fileURI, line := locationOf(result)
+		if found.first == "" {
+			content, _ := result["message"].(map[string]any)
+			message, _ := content["text"].(string)
+			found.first = fmt.Sprintf("%s:%d: %s", fileURI, line, message)
+		}
+		if !filesSeen[fileURI] {
+			filesSeen[fileURI] = true
+			found.files++
+		}
+	}
+	return found
+}
+
+func locationOf(result map[string]any) (string, int) {
+	locations, _ := result["locations"].([]any)
+	if len(locations) == 0 {
+		return "", 0
+	}
+	location, _ := locations[0].(map[string]any)
+	physical, _ := location["physicalLocation"].(map[string]any)
+	artifact, _ := physical["artifactLocation"].(map[string]any)
+	region, _ := physical["region"].(map[string]any)
+	uri, _ := artifact["uri"].(string)
+	line, _ := region["startLine"].(float64)
+	return uri, int(line)
+}
+
+func invocationFor(syntax syntaxErrors) sarif.Invocation {
+	if syntax.files == 0 {
+		return sarif.Successful()
+	}
+	return sarif.Degraded(fmt.Sprintf(
+		"%d file(s) have a syntax error, so ruff could not analyse them; results are incomplete. First: %s",
+		syntax.files, syntax.first))
 }
 
 func buildArgs(outputPath string, files []string) []string {
