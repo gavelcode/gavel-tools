@@ -136,7 +136,7 @@ to the filegroup — no fork or module override needed.
 
 ### dddcheck: tactical-DDD rules for the domain layer
 
-dddcheck holds its rules (`D1`–`D17`) once, in a language-neutral engine
+dddcheck holds its rules (`D1`–`D22`) once, in a language-neutral engine
 (`lint/dddcheck`) that works on a small declaration model; each language brings
 only an extractor that turns source into that model (today Go, in
 `lint/lang/go/dddcheck/extractor`), so a new language never touches the rules. It
@@ -150,13 +150,16 @@ wrappers (aliases, enums, single-field structs, anything under a `valueobjects`
 directory), because a value object's own constructor is where a raw primitive is
 legitimately wrapped.
 
-`D10`–`D17` look outside the domain layer and between bounded contexts. Each one runs
+`D10`–`D22` look outside the domain layer and between bounded contexts. Each one runs
 only when the `ddd:` keys it needs are declared (`application`, `infrastructure`,
-`contexts`, `published`, `context_free`, `messages`, and the existing `roles`), so a
-consumer that declares none of them sees no new finding from D10–D14; D15–D17 need
-the `aggregates`, `valueobjects` or `services` roles. The keys are in
+`userinterface`, `contexts`, `published`, `context_free`, `messages`, `entry_methods`
+and the existing `roles`), so a consumer that declares none of them sees no new
+finding from D10–D14. D15–D18 need the `aggregates`, `valueobjects` or `services`
+roles, D19 the `repositories` role and `application`, D20 `application`, D21
+`userinterface` and `application`, D22 `infrastructure`. The keys are in
 `lint/dddcheck/config.go`, the rules in `rules_application.go`, `rules_contexts.go`,
-`rules_aggregates.go` and `rules_services.go`. Three choices the code cannot say:
+`rules_aggregates.go`, `rules_services.go`, `rules_interface.go` and `writes.go`.
+Choices the code cannot say:
 
 - **D10 follows a message into its package, no further.** A raw identifier in a
   struct a command or query reaches (through fields, slices, arrays, maps and
@@ -178,6 +181,45 @@ the `aggregates`, `valueobjects` or `services` roles. The keys are in
   nothing and whose every statement assigns a parameter or a constant to a field of
   its receiver. Assigning `nil` or a composite value is a reset, which is business
   (`Forget`, `ClearEvents`), and anything computed or guarded is out.
+- **D18–D21 are Vernon's "one transaction, one aggregate" made checkable.** An
+  aggregate that imports another holds its type, and from there its state; a use case
+  that writes through two repositories, a query that writes, and a request that runs two
+  use cases each hold more than one aggregate in one change. Only what the code states
+  is decided, so each rule has a blind side:
+  - D18 reads imports. A package and its own sub-package are one aggregate; two
+    sub-packages side by side under a root are two. An aggregate reached through an
+    interface declared elsewhere is not seen.
+  - D19 and D20 count calls whose receiver the extractor can type: the receiver, the
+    parameters, the fields of types of the same package, and local variables built with
+    a constructor (`pkg.NewX(...)` is read as type `X`, because the wrapper reads one
+    package and cannot look the constructor up), a composite literal or a declared type.
+    A name declared twice with two types is not resolved. A writing name is `Save`,
+    `Delete`, `Remove`, `Update`, `Store`, `Insert` or `Add`, alone or followed by a
+    capital (D16 uses the same list); a repository method named `Persist` or `Put` is not
+    seen. D20 reports a writing name only on a type of the role `repositories`, a type of
+    the role `aggregates`, or an interface declared in the package of the query (its
+    gateway or store): `total.Add(other)` on a value object that returns a new one, or on
+    a struct of the query that accumulates figures, is right code in a query. The kind of
+    a type of another application package is unknown to the wrapper, which reads one
+    package, so a gateway declared there is not seen. D19 takes the repository of the first writing call, in the order of file and
+    line, as the one the use case is for, and reports every writing call on another.
+  - D21 starts from the entry method (`Execute` or `Handle`; `entry_methods` changes
+    it) of a type in `application` and follows plain calls and calls on types of the
+    same package. A closure is a function of its own, unless it is called where it is
+    written, because a function that builds two cobra commands runs no request itself;
+    so a closure handed to a goroutine helper or kept in a package variable is not
+    followed. The join is reported once, on the lowest function that holds more than one
+    use case. What cannot be resolved (a function value, an interface method) is not
+    reported, which is also why a handler fetched from a variable of function type is
+    not seen.
+- **D22 reads SQL from the text alone.** A literal is SQL when it is a statement with the
+  parts of its kind (a `SELECT` with `FROM`, an `UPDATE` with `SET`) or a fragment that
+  is nothing but conditions (`"f.status = 'new'"`), so prose that quotes a state is not
+  read. It reports `CASE ... WHEN ... END` and a column compared with a word through `=`,
+  `<>`, `!=` or `IN`; the assignments of a `SET` are not comparisons. A word starts with
+  a letter; an empty text, a number, an escape, a separator and a JSON path are not words
+  of the business. SQL assembled from pieces is read piece by piece, so a piece that is
+  not a whole condition is not seen.
 - **`allow` entries need a `reason`** and apply to every rule, D1–D9 included: a
   rule id, a path pattern (a directory or a file), optionally the symbol of the
   finding. An unknown rule or a blank reason is a configuration error.
