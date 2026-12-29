@@ -141,7 +141,7 @@ import json, re, sys
 directive = re.compile(r"^\s*# (gazelle:|shellcheck )|# keep$")
 for run in json.load(open(sys.argv[1]))["runs"]:
     for invocation in run.get("invocations", []):
-        if not invocation["executionSuccessful"]:
+        if not invocation["executionSuccessful"] or invocation.get("toolExecutionNotifications"):
             print("the detector could not read every file")
     for result in run["results"]:
         if result["ruleId"] != "nocomments/comment":

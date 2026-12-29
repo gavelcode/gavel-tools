@@ -106,3 +106,33 @@ func TestMainReportsUnclassifiedFilesAndKeepsGoingPastUnreadableOnes(t *testing.
 	assert.Contains(t, string(data), "nocomments/unclassified")
 	assert.Contains(t, string(data), `"executionSuccessful": false`)
 }
+
+func TestMainSaysWhenACheckedSourceFileIsNotValidUTF8(t *testing.T) {
+	dir := t.TempDir()
+	latin := write(t, dir, "legacy.go", "package a\n// caf\xe9\n")
+	fine := write(t, dir, "fine.go", "package a\n// note\n")
+	out := filepath.Join(dir, "out.sarif")
+
+	assert.Equal(t, 0, wrapper.Main([]string{"--out", out, latin, fine}))
+
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"executionSuccessful": true`)
+	assert.Contains(t, string(data), `"level": "warning"`)
+	assert.Contains(t, string(data), "1 file(s)")
+	assert.Contains(t, string(data), "not valid UTF-8")
+	assert.Contains(t, string(data), "incomplete")
+	assert.Contains(t, string(data), "legacy.go")
+	assert.Contains(t, string(data), "nocomments/comment", "the readable file is still checked")
+}
+
+func TestMainDoesNotWarnAboutBinaryFilesItNeverChecks(t *testing.T) {
+	dir := t.TempDir()
+	source := write(t, dir, "a.png", "\x89PNG\x00\x01\xff")
+	out := filepath.Join(dir, "out.sarif")
+
+	assert.Equal(t, 0, wrapper.Main([]string{"--out", out, source}))
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "toolExecutionNotifications")
+}
