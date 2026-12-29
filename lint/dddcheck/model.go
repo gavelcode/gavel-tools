@@ -18,6 +18,7 @@ type File struct {
 	Serialisation []SerialisationDependency `json:"serialisation,omitempty"`
 	Imports       []Import                  `json:"imports,omitempty"`
 	SQL           []SQLReference            `json:"sql,omitempty"`
+	SQLDecisions  []SQLDecisionReference    `json:"sql_decisions,omitempty"`
 }
 
 type Type struct {
@@ -100,6 +101,11 @@ type Import struct {
 type SQLReference struct {
 	Line   int      `json:"line"`
 	Tables []string `json:"tables"`
+}
+
+type SQLDecisionReference struct {
+	Line     int    `json:"line"`
+	Decision string `json:"decision"`
 }
 
 type Function struct {

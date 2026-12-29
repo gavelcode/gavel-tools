@@ -23,6 +23,16 @@ func collectSQL(syntax *ast.File, lineNumber lineOf) []dddcheck.SQLReference {
 	return references
 }
 
+func collectSQLDecisions(syntax *ast.File, lineNumber lineOf) []dddcheck.SQLDecisionReference {
+	var decisions []dddcheck.SQLDecisionReference
+	for _, literal := range stringLiterals(syntax) {
+		if decision := dddcheck.SQLDecision(literal.text); decision != "" {
+			decisions = append(decisions, dddcheck.SQLDecisionReference{Line: lineNumber(literal.position), Decision: decision})
+		}
+	}
+	return decisions
+}
+
 type stringLiteral struct {
 	text     string
 	position token.Pos

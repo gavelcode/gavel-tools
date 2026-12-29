@@ -32,6 +32,7 @@ const (
 	RuleSeveralAggregates = "D19-several-aggregates-in-a-use-case"
 	RuleQueryWrites       = "D20-query-writes"
 	RuleInterfaceRuns     = "D21-interface-runs-several-use-cases"
+	RuleSQLDecides        = "D22-sql-decides"
 )
 
 type Finding struct {
@@ -80,6 +81,7 @@ func fileRules() []fileRule {
 		{RuleSeveralAggregates, checkSeveralRepositories},
 		{RuleQueryWrites, checkQueryWrites},
 		{RuleInterfaceRuns, checkInterfaceUseCases},
+		{RuleSQLDecides, checkSQLDecisions},
 	}
 }
 

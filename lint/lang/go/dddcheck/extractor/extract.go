@@ -81,6 +81,7 @@ func buildFile(current unit) dddcheck.File {
 	extracted.Serialisation = collectSerialisation(source.syntax, current.lineNumber)
 	extracted.Imports = collectImports(source.syntax, current)
 	extracted.SQL = collectSQL(source.syntax, current.lineNumber)
+	extracted.SQLDecisions = collectSQLDecisions(source.syntax, current.lineNumber)
 	for _, declaration := range source.syntax.Decls {
 		function, isFunction := declaration.(*ast.FuncDecl)
 		if !isFunction {

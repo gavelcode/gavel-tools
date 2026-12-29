@@ -116,3 +116,15 @@ func tableMessage(owners map[string]string, ownContext, table string) string {
 	}
 	return ""
 }
+
+func checkSQLDecisions(checking checkContext, source File) []Finding {
+	if !matchesAny(directoryOf(source.Path), checking.config.Infrastructure) {
+		return nil
+	}
+	var findings []Finding
+	for _, reference := range source.SQLDecisions {
+		findings = append(findings, finding(RuleSQLDecides, source, reference.Line, reference.Decision,
+			"the query decides with a written word: the words belong to the domain, so pass them as parameters"))
+	}
+	return findings
+}

@@ -32,6 +32,8 @@ func busyTree() []dddcheck.File {
 		apiFile("a_helpers.go", nil, helper("both", 5, running(openUseCase, "Handler", 6), running(listUseCase, "Handler", 7)),
 			helper("ping", 10, plain("pong", 11), running(openUseCase, "Opener", 12)),
 			helper("pong", 20, plain("ping", 21), running(listUseCase, "Lister", 22))),
+		decidingFile("core/casefile/infrastructure/repository/zeta.go", 9, "state = 'open'"),
+		decidingFile("core/casefile/infrastructure/repository/alpha.go", 9, "CASE ... END"),
 		publicFieldFile("core/casefile/domain/aggregates/legacy/plate.go"),
 		publicFieldFile("core/iam/domain/aggregates/legacy/plate.go"),
 		serviceWith(callingOn(repositoriesDirectory, "Casefiles", 14, "Save", "Delete")),
@@ -55,6 +57,7 @@ func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
 	require.Contains(t, string(expected), "D19-several-aggregates-in-a-use-case")
 	require.Contains(t, string(expected), "D20-query-writes")
 	require.Contains(t, string(expected), "D21-interface-runs-several-use-cases")
+	require.Contains(t, string(expected), "D22-sql-decides")
 
 	for seed := range int64(25) {
 		shuffled := append([]dddcheck.File(nil), files...)
