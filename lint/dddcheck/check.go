@@ -30,6 +30,7 @@ const (
 	RuleExposedCollection = "D17-exposed-collection"
 	RuleAggregateUsesRoot = "D18-aggregate-uses-aggregate"
 	RuleSeveralAggregates = "D19-several-aggregates-in-a-use-case"
+	RuleQueryWrites       = "D20-query-writes"
 )
 
 type Finding struct {
@@ -76,6 +77,7 @@ func fileRules() []fileRule {
 		{RuleContextInShared, checkContextInSharedCode},
 		{RuleForeignTable, checkForeignTables},
 		{RuleSeveralAggregates, checkSeveralRepositories},
+		{RuleQueryWrites, checkQueryWrites},
 	}
 }
 
@@ -141,6 +143,7 @@ type checkContext struct {
 	owners    map[string]string
 	messageOf map[typeKey]string
 	writes    map[string][]repositoryWrite
+	gateways  map[typeKey]bool
 }
 
 type messageKinds struct {
@@ -156,6 +159,7 @@ func newCheckContext(config Config, files []File) checkContext {
 		owners:    config.tableOwners(),
 		messageOf: indexMessageReach(config, files),
 		writes:    indexRepositoryWrites(config, files),
+		gateways:  indexGateways(config, files),
 	}
 }
 

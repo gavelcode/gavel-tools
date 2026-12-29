@@ -192,6 +192,7 @@ func TestLoadConfigAcceptsTheNewRuleIdsInDisable(t *testing.T) {
 		"D10-raw-identity", "D11-query-loads-aggregates", "D12-foreign-context", "D13-context-in-shared-code",
 		"D14-foreign-table", "D15-aggregate-setter", "D16-service-persists", "D17-exposed-collection",
 		"D18-aggregate-uses-aggregate", "D19-several-aggregates-in-a-use-case",
+		"D20-query-writes",
 	}
 	for _, id := range ids {
 		_, err := dddcheck.LoadConfig(writeConfig(t, "ddd:\n  domain: [\"a/...\"]\n  disable: ["+id+"]\n"))

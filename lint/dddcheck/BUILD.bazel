@@ -45,6 +45,7 @@ go_test(
         "model_test.go",
         "nested_test.go",
         "placement_test.go",
+        "query_writes_test.go",
         "sarif_test.go",
         "services_test.go",
         "several_repositories_test.go",
