@@ -17,6 +17,12 @@ import (
 type pmdCPD struct {
 	XMLName      xml.Name      `xml:"pmd-cpd"`
 	Duplications []duplication `xml:"duplication"`
+	Errors       []cpdError    `xml:"error"`
+}
+
+type cpdError struct {
+	Filename string `xml:"filename,attr"`
+	Message  string `xml:"msg,attr"`
 }
 
 type duplication struct {
@@ -154,17 +160,24 @@ func run(pmdPath, outputPath string, minimumTokens int, files []string) error {
 	command.Stdout = xmlOutput
 	command.Stderr = os.Stderr
 	command.Env = commandEnv()
-	if runErr := command.Run(); runErr != nil {
-		_ = xmlOutput.Close()
+	runErr := command.Run()
+	_ = xmlOutput.Close()
+	if runErr != nil && !isRecoverable(runErr) {
 		return writeSARIF(outputPath, failedSARIF(fmt.Sprintf("CPD failed to run: %v", runErr)))
 	}
-	_ = xmlOutput.Close()
 
 	cpdReport, err := readCPDXML(xmlPath)
 	if err != nil {
 		return writeSARIF(outputPath, failedSARIF(fmt.Sprintf("CPD output could not be parsed: %v", err)))
 	}
 	return writeSARIF(outputPath, toSARIF(cpdReport))
+}
+
+const recoverableErrorExitCode = 5
+
+func isRecoverable(err error) bool {
+	var exitErr *exec.ExitError
+	return errors.As(err, &exitErr) && exitErr.ExitCode() == recoverableErrorExitCode
 }
 
 func readCPDXML(filePath string) (pmdCPD, error) {
@@ -200,9 +213,18 @@ func toSARIF(cpdReport pmdCPD) sarifLog {
 				},
 			},
 			Results:     results,
-			Invocations: []sarif.Invocation{sarif.Successful()},
+			Invocations: []sarif.Invocation{invocationFor(cpdReport.Errors)},
 		}},
 	}
+}
+
+func invocationFor(readErrors []cpdError) sarif.Invocation {
+	if len(readErrors) == 0 {
+		return sarif.Successful()
+	}
+	return sarif.Degraded(fmt.Sprintf(
+		"%d file(s) could not be read by CPD; results are incomplete. First: %s: %s",
+		len(readErrors), readErrors[0].Filename, strings.TrimSpace(readErrors[0].Message)))
 }
 
 func failedSARIF(reason string) sarifLog {

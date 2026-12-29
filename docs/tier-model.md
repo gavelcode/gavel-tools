@@ -170,10 +170,11 @@ raw, unrepaired output tree.
   (`compilation_info`). `transitive_compile_time_jars` is what others compile
   against the target, and it is empty for leaf targets such as `java_test`, so
   every symbol would be reported as missing.
-- **Error Prone failures are of two kinds.** If javac cannot start, the run failed.
-  If it starts but hits compilation errors, usually because the annotation
-  processors cannot be replayed, the run is complete with a warning: a clean
-  repository must not fail for using Lombok.
+- **Error Prone failures are of two kinds.** If javac cannot start, or ends in
+  error without a compile error or a finding of level error (an unknown plug-in,
+  a crash, out of memory), the run failed. If it starts but hits compilation
+  errors, usually because the annotation processors cannot be replayed, the run
+  is complete with a warning: a clean repository must not fail for using Lombok.
 - **SpotBugs** exits non-zero when there is nothing to analyse, so targets without Java
   sources, whose jar has no classes, are skipped.
 - **Bandit and pycompile** run under the interpreter of the consumer's rules_python

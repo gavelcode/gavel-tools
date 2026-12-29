@@ -15,6 +15,7 @@ func Main(args []string) int {
 	fs := flag.NewFlagSet("clippy-convert", flag.ContinueOnError)
 	inputPath := fs.String("in", "", "Input file (rustc JSON diagnostics)")
 	outputPath := fs.String("out", "", "Output file (SARIF)")
+	rootFile := fs.String("root", "", "Root source file of the crate, where lints about the whole crate are reported")
 	if err := fs.Parse(args); err != nil {
 		return exitCodeUsageError
 	}
@@ -30,7 +31,7 @@ func Main(args []string) int {
 		return 1
 	}
 
-	sarif, err := Convert(inputData)
+	sarif, err := Convert(inputData, *rootFile)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1

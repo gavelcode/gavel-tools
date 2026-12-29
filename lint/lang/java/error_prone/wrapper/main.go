@@ -96,6 +96,7 @@ const (
 	missingArgCode = 2
 	dirPermission  = 0o755
 	baseTen        = 10
+	maxDiagnostics = "2147483647"
 )
 
 func Main(arguments []string) int {
@@ -177,7 +178,7 @@ func run(errorProneJar, dataflowJar, javacPath, outputPath, classpath string, fi
 	}
 
 	findings := parseDiagnostics(stderrStr)
-	invocation := executionInvocation(runErr, detectCompilerErrors(stderrStr))
+	invocation := executionInvocation(runErr, detectCompilerErrors(stderrStr), stderrStr, findings)
 	return writeSARIF(outputPath, toSARIF(findings, invocation))
 }
 
@@ -195,7 +196,7 @@ func detectCompilerErrors(stderr string) []string {
 	return errorLines
 }
 
-func executionInvocation(runErr error, compileErrors []string) sarif.Invocation {
+func executionInvocation(runErr error, compileErrors []string, stderr string, findings []finding) sarif.Invocation {
 	var exitErr *exec.ExitError
 	if runErr != nil && !errors.As(runErr, &exitErr) {
 		notes := []string{fmt.Sprintf("Error Prone could not run javac: %v", runErr)}
@@ -207,7 +208,44 @@ func executionInvocation(runErr error, compileErrors []string) sarif.Invocation 
 	if len(compileErrors) > 0 {
 		return sarif.Degraded(compileErrorNote(compileErrors))
 	}
+	if exitErr != nil && !hasErrorFinding(findings) {
+		return sarif.Failed(fmt.Sprintf("javac ended with %v and reported no compile error or finding: %s", exitErr, firstUsefulLine(stderr)))
+	}
+	if truncated := truncationLine(stderr); truncated != "" {
+		return sarif.Degraded(fmt.Sprintf("javac cut its diagnostics short; results are incomplete: %s", truncated))
+	}
 	return sarif.Successful()
+}
+
+func hasErrorFinding(findings []finding) bool {
+	for _, diagnostic := range findings {
+		if diagnostic.Level == "error" {
+			return true
+		}
+	}
+	return false
+}
+
+var countLinePattern = regexp.MustCompile(`^\d+ (errors?|warnings?)$`)
+
+func firstUsefulLine(stderr string) string {
+	for lineText := range strings.SplitSeq(stderr, "\n") {
+		trimmed := strings.TrimSpace(lineText)
+		if trimmed == "" || countLinePattern.MatchString(trimmed) || strings.HasPrefix(trimmed, "Note:") {
+			continue
+		}
+		return trimmed
+	}
+	return "no output"
+}
+
+func truncationLine(stderr string) string {
+	for lineText := range strings.SplitSeq(stderr, "\n") {
+		if strings.HasPrefix(lineText, "only showing the first") {
+			return strings.TrimSpace(lineText)
+		}
+	}
+	return ""
 }
 
 func compileErrorNote(compileErrors []string) string {
@@ -225,6 +263,8 @@ func buildJavacArgs(processorpath, classpath, tmpDir, fileList string) []string 
 		"--should-stop=ifError=FLOW",
 		"-processorpath", processorpath,
 		"-Xplugin:ErrorProne",
+		"-Xmaxwarns", maxDiagnostics,
+		"-Xmaxerrs", maxDiagnostics,
 		"-d", tmpDir,
 	)
 

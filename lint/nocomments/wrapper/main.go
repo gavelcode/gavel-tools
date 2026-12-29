@@ -43,6 +43,7 @@ func Main(arguments []string) int {
 func run(outputPath string, files []string) error {
 	var violations []nocomments.Violation
 	var failures []string
+	var unreadable []string
 	for _, inputPath := range files {
 		content, err := os.ReadFile(inputPath)
 		if err != nil {
@@ -50,11 +51,19 @@ func run(outputPath string, files []string) error {
 			continue
 		}
 		if !utf8.Valid(content) {
+			if nocomments.Classify(inputPath).Kind == nocomments.KindChecked {
+				unreadable = append(unreadable, inputPath)
+			}
 			continue
 		}
 		violations = append(violations, nocomments.Check(inputPath, string(content))...)
 	}
 	invocation := sarif.Successful()
+	if len(unreadable) > 0 {
+		invocation = sarif.Degraded(fmt.Sprintf(
+			"%d file(s) are not valid UTF-8 and were not checked for comments; results are incomplete. First: %s",
+			len(unreadable), unreadable[0]))
+	}
 	if len(failures) > 0 {
 		invocation = sarif.Failed(failures...)
 	}

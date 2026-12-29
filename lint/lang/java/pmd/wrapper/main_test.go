@@ -1,8 +1,10 @@
 package wrapper
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -331,4 +333,138 @@ func TestRun_UsesProjectRuleset(t *testing.T) {
 	require.NoError(t, err)
 	_, statErr := os.Stat(filepath.Join(dir, projectRulesetName))
 	assert.NoError(t, statErr, "the project ruleset must not be deleted after the run")
+}
+
+const realPmdParseError = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"PMD"}},"results":[` +
+	`{"ruleId":"UnusedLocalVariable","level":"warning","message":{"text":"Avoid unused local variables such as 'x'."},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/Ok.java"},"region":{"startLine":1}}}]}` +
+	`],"invocations":[{"executionSuccessful":false,"toolConfigurationNotifications":[],"toolExecutionNotifications":[` +
+	`{"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/Bad.java"}}}],"message":{"text":"ParseException: Parse exception in file '/ws/svc/Bad.java' at line 1, column 28: Encountered \"{\".\nWas expecting:\n    \")\" ..."},"exception":{"message":"net.sourceforge.pmd.lang.ast.ParseException: Parse exception"}},` +
+	`{"locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/Worse.java"}}}],"message":{"text":"ParseException: Parse exception in file '/ws/svc/Worse.java' at line 3, column 1: nope"},"exception":{"message":"x"}}` +
+	`]}]}]}`
+
+func writePmdExiting(t *testing.T, exitCode int, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	data := filepath.Join(dir, "emit.sarif")
+	require.NoError(t, os.WriteFile(data, []byte(body), 0o644))
+	bin := filepath.Join(dir, "fake-pmd")
+	script := fmt.Sprintf(`#!/bin/sh
+for a in "$@"; do case "$a" in --report-file=*) o="${a#--report-file=}";; esac; done
+cp %s "$o"
+exit %d
+`, data, exitCode)
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o755))
+	return bin
+}
+
+func readRun(t *testing.T, path string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	return document["runs"].([]any)[0].(map[string]any)
+}
+
+func TestRun_FilesPMDCouldNotParseMakeTheRunIncompleteAndKeepTheFindings(t *testing.T) {
+	pmd := writePmdExiting(t, 5, realPmdParseError)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	run := readRun(t, out)
+	assert.Len(t, run["results"], 1)
+	invocation := run["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	note := notes[0].(map[string]any)
+	assert.Equal(t, "warning", note["level"])
+	text := note["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "2 file(s)")
+	assert.Contains(t, text, "incomplete")
+	assert.Contains(t, text, "Bad.java")
+	assert.Contains(t, text, "line 1, column 28")
+}
+
+func TestRun_ExitFiveWithoutAReadableReportIsFailed(t *testing.T) {
+	pmd := writePmdExiting(t, 5, "not json")
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	invocation := readRun(t, out)["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, false, invocation["executionSuccessful"])
+}
+
+func TestRun_AnyOtherExitCodeStaysFailed(t *testing.T) {
+	pmd := writePmdExiting(t, 1, realPmdParseError)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	invocation := readRun(t, out)["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, false, invocation["executionSuccessful"])
+}
+
+func TestRun_RealPMDWithAFileItCannotParseIsIncomplete(t *testing.T) {
+	pmd, err := exec.LookPath("pmd")
+	if err != nil {
+		t.Skip("pmd is not available in this environment")
+	}
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "Bad.java")
+	ok := filepath.Join(dir, "Ok.java")
+	require.NoError(t, os.WriteFile(bad, []byte("public class Bad { void f( { } }\n"), 0o644))
+	require.NoError(t, os.WriteFile(ok, []byte("public class Ok { void f() { int x = 1; } }\n"), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{bad, ok}))
+
+	run := readRun(t, out)
+	assert.NotEmpty(t, run["results"])
+	invocation := run["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	assert.Equal(t, "warning", notes[0].(map[string]any)["level"])
+	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "Bad.java")
+}
+
+func TestRun_ExitFiveWithoutNotificationsStillSaysTheRunIsIncomplete(t *testing.T) {
+	pmd := writePmdExiting(t, 5, `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"PMD"}},"results":[]}]}`)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	invocation := readRun(t, out)["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "recoverable errors")
+}
+
+func TestRun_APMDThatCannotBeStartedIsFailed(t *testing.T) {
+	notExecutable := filepath.Join(t.TempDir(), "pmd")
+	require.NoError(t, os.WriteFile(notExecutable, []byte("#!/bin/sh\n"), 0o644))
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(notExecutable, out, []string{"Bad.java"}))
+
+	invocation := readRun(t, out)["invocations"].([]any)[0].(map[string]any)
+	assert.Equal(t, false, invocation["executionSuccessful"])
+}
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"PMD"}},"results":[],"invocations":[{"executionSuccessful":false,"toolExecutionNotifications":[` +
+		`{"message":{"text":"ParseException: Parse exception in file '/p/sandbox/12/execroot/_main/svc/Bad.java' at line 1, column 28"}}]}]}]}`
+	pmd := writePmdExiting(t, 5, body)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(pmd, out, []string{"Bad.java"}))
+
+	notes := readRun(t, out)["invocations"].([]any)[0].(map[string]any)["toolExecutionNotifications"].([]any)
+	text := notes[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "in file 'svc/Bad.java' at line 1")
+	assert.NotContains(t, text, "execroot")
 }

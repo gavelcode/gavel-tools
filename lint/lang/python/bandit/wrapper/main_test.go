@@ -1,8 +1,10 @@
 package wrapper
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -236,4 +238,128 @@ func TestResolveBazelExternal_ExternalPrefixNoMatch(t *testing.T) {
 	got := resolveBazelExternal("external/nomatch")
 
 	assert.Equal(t, "external/nomatch", got)
+}
+
+const realBanditSkippedFile = `{"$schema":"https://raw.githubusercontent.com/oasis-tcs/sarif-spec/master/Schemata/sarif-schema-2.1.0.json","version":"2.1.0","runs":[{"tool":{"driver":{"name":"Bandit","version":"1.9.4"}},"invocations":[{"executionSuccessful":true,"endTimeUtc":"2026-12-29T06:28:27Z","toolConfigurationNotifications":[` +
+	`{"message":{"text":"syntax error while parsing AST from file"},"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"svc/bad.py"}}}]},` +
+	`{"message":{"text":"syntax error while parsing AST from file"},"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"svc/worse.py"}}}]}` +
+	`]}],"results":[{"ruleId":"B602","level":"error","message":{"text":"subprocess call with shell=True"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"svc/sec.py"},"region":{"startLine":2}}}]}]}]}`
+
+func writeBanditEmitting(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	data := filepath.Join(dir, "emit.sarif")
+	require.NoError(t, os.WriteFile(data, []byte(body), 0o644))
+	bin := filepath.Join(dir, "fake-python")
+	script := fmt.Sprintf(`#!/bin/sh
+prev=""
+for a in "$@"; do [ "$prev" = "--output" ] && o="$a"; prev="$a"; done
+cp %s "$o"
+`, data)
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o755))
+	return bin
+}
+
+func readInvocation(t *testing.T, path string) (map[string]any, []any) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	run := document["runs"].([]any)[0].(map[string]any)
+	return run["invocations"].([]any)[0].(map[string]any), run["results"].([]any)
+}
+
+func TestRun_FilesBanditSkippedMakeTheRunIncomplete(t *testing.T) {
+	python := writeBanditEmitting(t, realBanditSkippedFile)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(python, "", out, []string{"svc/bad.py"}))
+
+	invocation, results := readInvocation(t, out)
+	assert.Len(t, results, 1)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	note := notes[0].(map[string]any)
+	assert.Equal(t, "warning", note["level"])
+	text := note["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "2 file(s)")
+	assert.Contains(t, text, "incomplete")
+	assert.Contains(t, text, "svc/bad.py")
+	assert.Contains(t, text, "syntax error while parsing AST")
+	assert.NotNil(t, invocation["endTimeUtc"], "what bandit wrote stays")
+}
+
+func TestRun_NothingSkippedIsASuccessfulRun(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(writeFakeScript(t, 0), "", out, []string{"a.py"}))
+
+	invocation, _ := readInvocation(t, out)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	assert.Nil(t, invocation["toolExecutionNotifications"])
+}
+
+func TestRun_RealBanditWithASyntaxErrorIsIncomplete(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 is not available in this environment")
+	}
+	if exec.Command(python, "-c", "import bandit, sarif_om").Run() != nil {
+		t.Skip("bandit with the sarif extra is not installed in this environment")
+	}
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.py")
+	require.NoError(t, os.WriteFile(bad, []byte("def f(:\n    pass\n"), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(python, "", out, []string{bad}))
+
+	invocation, _ := readInvocation(t, out)
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "bad.py")
+}
+
+const banditNotificationsWithoutPlaceOrWithInfoLevel = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Bandit"}},"invocations":[{"executionSuccessful":true,"toolConfigurationNotifications":[` +
+	`{"message":{"text":"something odd"},"level":"warning"},` +
+	`{"message":{"text":"just so you know"},"level":"note","locations":[{"physicalLocation":{"artifactLocation":{"uri":"svc/a.py"}}}]}` +
+	`]}],"results":[]}]}`
+
+func TestRun_ANotificationWithoutAPlaceStillCountsAndANoteDoesNot(t *testing.T) {
+	python := writeBanditEmitting(t, banditNotificationsWithoutPlaceOrWithInfoLevel)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(python, "", out, []string{"svc/a.py"}))
+
+	invocation, _ := readInvocation(t, out)
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	text := notes[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "1 file(s)")
+	assert.Contains(t, text, "unknown file: something odd")
+}
+
+func TestRun_AReportWithoutARunIsAnError(t *testing.T) {
+	python := writeBanditEmitting(t, `{"version":"2.1.0","runs":[]}`)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	err := run(python, "", out, []string{"a.py"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "no run")
+}
+
+func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"Bandit"}},"results":[],"invocations":[{"executionSuccessful":true,"toolConfigurationNotifications":[` +
+		`{"message":{"text":"syntax error while parsing AST from file"},"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"/p/sandbox/12/execroot/_main/svc/bad.py"}}}]}]}]}]}`
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, run(writeBanditEmitting(t, body), "", out, []string{"svc/bad.py"}))
+
+	invocation, _ := readInvocation(t, out)
+	text := invocation["toolExecutionNotifications"].([]any)[0].(map[string]any)["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "First: svc/bad.py: syntax error")
+	assert.NotContains(t, text, "execroot")
 }
