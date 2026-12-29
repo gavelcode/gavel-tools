@@ -1,8 +1,10 @@
 package wrapper
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 
@@ -194,4 +196,124 @@ func TestResolveBazelExternal_ExternalPrefixNoMatch(t *testing.T) {
 	got := resolveBazelExternal("external/nomatch")
 
 	assert.Equal(t, "external/nomatch", got)
+}
+
+const realRuffSyntaxError = `{"$schema":"https://json.schemastore.org/sarif-2.1.0.json","runs":[{"results":[` +
+	`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/bad.py"},"region":{"endColumn":8,"endLine":1,"startColumn":7,"startLine":1}}}],"message":{"text":"Expected a parameter or the end of the parameter list"},"ruleId":"invalid-syntax"},` +
+	`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/bad.py"},"region":{"endColumn":1,"endLine":2,"startColumn":8,"startLine":1}}}],"message":{"text":"Expected ` + "`)`" + `, found newline"},"ruleId":"invalid-syntax"},` +
+	`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/worse.py"},"region":{"endColumn":2,"endLine":4,"startColumn":1,"startLine":4}}}],"message":{"text":"Expected an expression"},"ruleId":"invalid-syntax"},` +
+	`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/ok.py"},"region":{"endColumn":10,"endLine":1,"startColumn":8,"startLine":1}}}],"message":{"text":"` + "`os`" + ` imported but unused"},"ruleId":"F401"}` +
+	`],"tool":{"driver":{"name":"ruff"}}}],"version":"2.1.0"}`
+
+const ruffWithoutRuleID = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[` +
+	`{"level":"error","locations":[{"physicalLocation":{"artifactLocation":{"uri":"file:///ws/svc/bad.py"},"region":{"startLine":3}}}],"message":{"text":"Expected an expression"}}` +
+	`]}]}`
+
+func writeRuffEmitting(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	data := filepath.Join(dir, "emit.sarif")
+	require.NoError(t, os.WriteFile(data, []byte(body), 0o644))
+	bin := filepath.Join(dir, "fake-ruff")
+	script := fmt.Sprintf(`#!/bin/sh
+for a in "$@"; do case "$a" in --output-file=*) o="${a#--output-file=}";; esac; done
+cp %s "$o"
+`, data)
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o755))
+	return bin
+}
+
+func runAndRead(t *testing.T, ruff string) map[string]any {
+	t.Helper()
+	out := filepath.Join(t.TempDir(), "out.sarif")
+	require.NoError(t, run(ruff, out, []string{"bad.py"}))
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	return document["runs"].([]any)[0].(map[string]any)
+}
+
+func invocationNotes(t *testing.T, run map[string]any) (bool, []string) {
+	t.Helper()
+	invocation := run["invocations"].([]any)[0].(map[string]any)
+	var texts []string
+	notes, _ := invocation["toolExecutionNotifications"].([]any)
+	for _, entry := range notes {
+		note := entry.(map[string]any)
+		texts = append(texts, note["level"].(string)+": "+note["message"].(map[string]any)["text"].(string))
+	}
+	return invocation["executionSuccessful"].(bool), texts
+}
+
+func TestRun_SyntaxErrorsMakeTheRunIncomplete(t *testing.T) {
+	run := runAndRead(t, writeRuffEmitting(t, realRuffSyntaxError))
+
+	successful, notes := invocationNotes(t, run)
+
+	assert.True(t, successful)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "warning: ")
+	assert.Contains(t, notes[0], "2 file(s)")
+	assert.Contains(t, notes[0], "incomplete")
+	assert.Contains(t, notes[0], "file:///ws/svc/bad.py:1")
+	assert.Contains(t, notes[0], "Expected a parameter")
+	assert.Len(t, run["results"], 4, "the syntax errors stay as findings")
+}
+
+func TestRun_NoSyntaxErrorIsASuccessfulRun(t *testing.T) {
+	run := runAndRead(t, writeFakeScript(t, 0))
+
+	successful, notes := invocationNotes(t, run)
+
+	assert.True(t, successful)
+	assert.Empty(t, notes)
+}
+
+func TestRun_AResultWithoutARuleIDGetsOneAndCountsAsSyntaxError(t *testing.T) {
+	run := runAndRead(t, writeRuffEmitting(t, ruffWithoutRuleID))
+
+	results := run["results"].([]any)
+	require.Len(t, results, 1)
+	assert.Equal(t, "invalid-syntax", results[0].(map[string]any)["ruleId"])
+	_, notes := invocationNotes(t, run)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "1 file(s)")
+}
+
+func TestRun_RealRuffSyntaxErrorIsIncompleteAndEveryResultHasARuleID(t *testing.T) {
+	ruff, err := exec.LookPath("ruff")
+	if err != nil {
+		t.Skip("ruff is not available in this environment")
+	}
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "bad.py")
+	require.NoError(t, os.WriteFile(bad, []byte("def f(:\n    pass\n"), 0o644))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run(ruff, out, []string{bad}))
+
+	data, readErr := os.ReadFile(out)
+	require.NoError(t, readErr)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	runEntry := document["runs"].([]any)[0].(map[string]any)
+	for _, result := range runEntry["results"].([]any) {
+		assert.NotEmpty(t, result.(map[string]any)["ruleId"])
+	}
+	_, notes := invocationNotes(t, runEntry)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "1 file(s)")
+}
+
+func TestRun_ResultsThatAreOddAreHandledWithoutAPlace(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"ruff"}},"results":[7,` +
+		`{"level":"error","message":{"text":"Expected an expression"},"ruleId":"invalid-syntax"}]}]}`
+
+	run := runAndRead(t, writeRuffEmitting(t, body))
+
+	_, notes := invocationNotes(t, run)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "1 file(s)")
+	assert.Contains(t, notes[0], ":0: Expected an expression")
 }
