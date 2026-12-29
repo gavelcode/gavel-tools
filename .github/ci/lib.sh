@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 
-# shellcheck disable=SC2034
 set -euo pipefail
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${CI_DIR}/../.." && pwd)"
 
-BUILDIFIER_PKG="github.com/bazelbuild/buildtools/buildifier@v0.0.0-20260622120422-77b9b380c0a4"
-DEADCODE_PKG="golang.org/x/tools/cmd/deadcode@v0.47.0"
-GOVULNCHECK_PKG="golang.org/x/vuln/cmd/govulncheck@v1.5.0"
+export BUILDIFIER_PKG="github.com/bazelbuild/buildtools/buildifier@v0.0.0-20260622120422-77b9b380c0a4"
+export DEADCODE_PKG="golang.org/x/tools/cmd/deadcode@v0.47.0"
+export GOVULNCHECK_PKG="golang.org/x/vuln/cmd/govulncheck@v1.5.0"
 
 COVERAGE_FLOOR="95.0"
 COVERAGE_BASELINE_FILE="${CI_DIR}/coverage-baseline"
 
 COVERAGE_REPORT="${REPO_ROOT}/bazel-out/_coverage/_coverage_report.dat"
 
-GAVEL_LINT="${REPO_ROOT}/bazel-bin/lint/cmd/gavel-lint/gavel-lint_/gavel-lint"
+export GAVEL_LINT="${REPO_ROOT}/bazel-bin/lint/cmd/gavel-lint/gavel-lint_/gavel-lint"
 
 if [ -t 1 ]; then
   C_RED=$'\033[31m'
