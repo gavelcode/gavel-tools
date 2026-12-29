@@ -1,6 +1,7 @@
 package wrapper
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -393,4 +394,75 @@ func TestAbsoluteIn_RelativeWithoutBaseUsesWorkingDir(t *testing.T) {
 
 	assert.True(t, filepath.IsAbs(got))
 	assert.True(t, strings.HasSuffix(got, filepath.Join("rel", "x")))
+}
+
+const realGolangciTypecheck = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"golangci-lint"}},"results":[` +
+	`{"ruleId":"typecheck","level":"error","message":{"text":": # example.com/gm/p\np/s.go:3:9: syntax error: unexpected {, expected )"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/p.go","index":0},"region":{"startLine":1,"startColumn":1}}}]},` +
+	`{"ruleId":"typecheck","level":"error","message":{"text":"expected ')', found '{'"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/s.go","index":0},"region":{"startLine":3,"startColumn":9}}}]},` +
+	`{"ruleId":"errcheck","level":"warning","message":{"text":"Error return value is not checked"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/q.go","index":0},"region":{"startLine":9,"startColumn":2}}}]}` +
+	`]}]}`
+
+func writeGolangciEmitting(t *testing.T, body string) string {
+	t.Helper()
+	dir := t.TempDir()
+	data := filepath.Join(dir, "emit.sarif")
+	require.NoError(t, os.WriteFile(data, []byte(body), 0o644))
+	bin := filepath.Join(dir, "golangci-lint")
+	script := fmt.Sprintf(`#!/bin/sh
+for a in "$@"; do case "$a" in --output.sarif.path=*) o="${a#--output.sarif.path=}";; esac; done
+cp %s "$o"
+`, data)
+	require.NoError(t, os.WriteFile(bin, []byte(script), 0o755))
+	return bin
+}
+
+func invocationOf(t *testing.T, path string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var document map[string]any
+	require.NoError(t, json.Unmarshal(data, &document))
+	return document["runs"].([]any)[0].(map[string]any)["invocations"].([]any)[0].(map[string]any)
+}
+
+func TestRun_TypecheckErrorsMakeTheRunIncomplete(t *testing.T) {
+	lint := writeGolangciEmitting(t, realGolangciTypecheck)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: lint, packageDir: "./p", outputPath: out}))
+
+	invocation := invocationOf(t, out)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	notes := invocation["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	note := notes[0].(map[string]any)
+	assert.Equal(t, "warning", note["level"])
+	text := note["message"].(map[string]any)["text"].(string)
+	assert.Contains(t, text, "2 type-check error(s)")
+	assert.Contains(t, text, "incomplete")
+	assert.Contains(t, text, "p/p.go:1")
+	assert.Contains(t, text, "syntax error: unexpected {, expected )")
+}
+
+func TestRun_NoTypecheckErrorIsASuccessfulRun(t *testing.T) {
+	lint := writeFakeScript(t, "golangci-lint", 0)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: lint, packageDir: "./p", outputPath: out}))
+
+	invocation := invocationOf(t, out)
+	assert.Equal(t, true, invocation["executionSuccessful"])
+	assert.Nil(t, invocation["toolExecutionNotifications"])
+}
+
+func TestRun_ATypecheckErrorWithoutAPlaceIsStillCounted(t *testing.T) {
+	body := `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"golangci-lint"}},"results":[{"ruleId":"typecheck","level":"error","message":{"text":"no go files to analyze"}}]}]}`
+	lint := writeGolangciEmitting(t, body)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: lint, packageDir: "./p", outputPath: out}))
+
+	notes := invocationOf(t, out)["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "First: no go files to analyze")
 }

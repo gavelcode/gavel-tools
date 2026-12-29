@@ -177,7 +177,67 @@ func lint(lintOpts lintOptions, runEnv environment) error {
 		}
 		return sarif.WriteFailed(outputPath, "golangci-lint", fmt.Sprintf("golangci-lint failed to run: %v", runErr))
 	}
-	return sarif.MarkSuccessful(outputPath)
+	return finalize(outputPath)
+}
+
+const typecheckRuleID = "typecheck"
+
+func finalize(outputPath string) error {
+	return sarif.Amend(outputPath, func(runEntry map[string]any) {
+		if _, exists := runEntry["invocations"]; !exists {
+			runEntry["invocations"] = []any{map[string]any{"executionSuccessful": true}}
+		}
+		count, first := typecheckErrors(runEntry)
+		if count == 0 {
+			return
+		}
+		invocations, _ := runEntry["invocations"].([]any)
+		for _, invocationEntry := range invocations {
+			invocation, _ := invocationEntry.(map[string]any)
+			degraded := sarif.Degraded(fmt.Sprintf(
+				"%d type-check error(s) kept golangci-lint from analysing the package; results are incomplete. First: %s",
+				count, first))
+			notes, _ := invocation["toolExecutionNotifications"].([]any)
+			invocation["toolExecutionNotifications"] = append(notes, degraded.ToolExecutionNotifications[0])
+		}
+	})
+}
+
+func typecheckErrors(runEntry map[string]any) (int, string) {
+	count := 0
+	first := ""
+	results, _ := runEntry["results"].([]any)
+	for _, entry := range results {
+		result, _ := entry.(map[string]any)
+		if ruleID, _ := result["ruleId"].(string); ruleID != typecheckRuleID {
+			continue
+		}
+		if count == 0 {
+			first = describeResult(result)
+		}
+		count++
+	}
+	return count, first
+}
+
+func describeResult(result map[string]any) string {
+	message, _ := result["message"].(map[string]any)
+	messageText, _ := message["text"].(string)
+	messageText = strings.TrimSpace(messageText)
+	if index := strings.LastIndex(messageText, "\n"); index >= 0 {
+		messageText = strings.TrimSpace(messageText[index+1:])
+	}
+	locations, _ := result["locations"].([]any)
+	if len(locations) == 0 {
+		return messageText
+	}
+	location, _ := locations[0].(map[string]any)
+	physical, _ := location["physicalLocation"].(map[string]any)
+	artifact, _ := physical["artifactLocation"].(map[string]any)
+	region, _ := physical["region"].(map[string]any)
+	uri, _ := artifact["uri"].(string)
+	line, _ := region["startLine"].(float64)
+	return fmt.Sprintf("%s:%d: %s", uri, int(line), messageText)
 }
 
 func absoluteIn(baseDir, target string) string {
