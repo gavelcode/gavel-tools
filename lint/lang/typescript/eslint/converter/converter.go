@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
 
 const (
@@ -19,7 +21,9 @@ func Convert(input []byte) ([]byte, error) {
 	if err := json.Unmarshal(input, &files); err != nil {
 		return nil, fmt.Errorf("parse eslint json: %w", err)
 	}
-	return json.MarshalIndent(toSARIF(files), "", "  ")
+	report := toSARIF(files)
+	report.Runs[0].Invocations = []sarif.Invocation{invocation(files)}
+	return json.MarshalIndent(report, "", "  ")
 }
 
 type eslintFile struct {
@@ -29,6 +33,7 @@ type eslintFile struct {
 
 type eslintMessage struct {
 	RuleID    string `json:"ruleId"`
+	Fatal     bool   `json:"fatal"`
 	Severity  int    `json:"severity"`
 	Message   string `json:"message"`
 	Line      int    `json:"line"`
@@ -44,8 +49,9 @@ type sarifReport struct {
 }
 
 type sarifRun struct {
-	Tool    sarifTool     `json:"tool"`
-	Results []sarifResult `json:"results"`
+	Tool        sarifTool          `json:"tool"`
+	Results     []sarifResult      `json:"results"`
+	Invocations []sarif.Invocation `json:"invocations"`
 }
 
 type sarifTool struct {
@@ -90,6 +96,29 @@ type sarifRegion struct {
 	StartColumn int `json:"startColumn"`
 	EndLine     int `json:"endLine"`
 	EndColumn   int `json:"endColumn"`
+}
+
+func invocation(files []eslintFile) sarif.Invocation {
+	unparsed := 0
+	first := ""
+	for _, fileResult := range files {
+		for _, lintMessage := range fileResult.Messages {
+			if !lintMessage.Fatal {
+				continue
+			}
+			if unparsed == 0 {
+				first = fmt.Sprintf("%s:%d: %s", toURI(fileResult.FilePath), lintMessage.Line, lintMessage.Message)
+			}
+			unparsed++
+			break
+		}
+	}
+	if unparsed == 0 {
+		return sarif.Successful()
+	}
+	return sarif.Degraded(fmt.Sprintf(
+		"%d file(s) could not be parsed, so ESLint did not analyse them; results are incomplete. First: %s",
+		unparsed, first))
 }
 
 func toSARIF(files []eslintFile) sarifReport {
