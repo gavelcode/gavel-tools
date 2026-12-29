@@ -30,6 +30,7 @@ go_library(
 go_test(
     name = "dddcheck_test",
     srcs = [
+        "aggregate_imports_test.go",
         "aggregates_test.go",
         "allow_test.go",
         "application_test.go",

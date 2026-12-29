@@ -11,7 +11,7 @@ import (
 
 func TestD12AContextImportingAnotherContextIsReported(t *testing.T) {
 	cases := map[string]string{
-		"core/casefile/domain/aggregates/casefile/casefile.go":  "core/iam/domain/aggregates/user",
+		"core/casefile/domain/aggregates/casefile/casefile.go":  "core/iam/domain/services/ruleset",
 		"core/casefile/application/open/handler.go":             "core/iam/application/getuser",
 		"core/casefile/infrastructure/repository/repository.go": "core/iam/infrastructure/userstore",
 		"core/casefile/infrastructure/repository/more.go":       "core/iam/domain/aggregates/user",

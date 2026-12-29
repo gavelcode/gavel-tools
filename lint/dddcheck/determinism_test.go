@@ -24,6 +24,7 @@ func busyTree() []dddcheck.File {
 		queryingSQL("core/casefile/infrastructure/repository/repository.go", "iam_users", "mystery", "audit.events"),
 		queryingSQL("core/casefile/infrastructure/repository/other.go", "iam_users", "mystery"),
 		aggregateWith(setter("MarkFresh", dddcheck.AssignedFromConstant), returning("Items", "items"), returning("Labels", "labels")),
+		importing("core/casefile/domain/aggregates/zeta/zeta.go", "core/casefile/domain/aggregates/alpha", "core/iam/domain/aggregates/user"),
 		publicFieldFile("core/casefile/domain/aggregates/legacy/plate.go"),
 		publicFieldFile("core/iam/domain/aggregates/legacy/plate.go"),
 		serviceWith(callingOn(repositoriesDirectory, "Casefiles", 14, "Save", "Delete")),
@@ -43,6 +44,7 @@ func TestTheReportIsByteIdenticalWhateverTheOrderOfTheFiles(t *testing.T) {
 	expected := rendered(contextConfig(), files)
 	require.Contains(t, string(expected), "D14-foreign-table")
 	require.Contains(t, string(expected), "Inner.OwnerIds")
+	require.Contains(t, string(expected), "D18-aggregate-uses-aggregate")
 
 	for seed := range int64(25) {
 		shuffled := append([]dddcheck.File(nil), files...)

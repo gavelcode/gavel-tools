@@ -28,6 +28,7 @@ const (
 	RuleAggregateSetter   = "D15-aggregate-setter"
 	RuleServicePersists   = "D16-service-persists"
 	RuleExposedCollection = "D17-exposed-collection"
+	RuleAggregateUsesRoot = "D18-aggregate-uses-aggregate"
 )
 
 type Finding struct {
@@ -57,6 +58,7 @@ func rules() []rule {
 		{RuleAggregateSetter, checkAggregateSetters},
 		{RuleServicePersists, checkServicePersistence},
 		{RuleExposedCollection, checkExposedCollections},
+		{RuleAggregateUsesRoot, checkAggregateImports},
 	}
 }
 
