@@ -129,6 +129,13 @@ filegroup(
 | `pmd-ruleset.xml` | PMD (Java) | the embedded gavel ruleset: every category enabled |
 | `.gavel/architecture.yml` | archtest, dddcheck (its `ddd:` section) | no architecture constraints; no `ddd:` section means no domain declared, so no findings |
 
+golangci-lint always reports the whole list. The wrapper passes `--max-issues-per-linter=0` and
+`--max-same-issues=0`, and command-line options win over `.golangci.yml`, so the `issues.max-*` keys
+of a project are ignored: the tool's defaults (50 per linter, 3 per text) would cut the list without
+saying so, and a new problem past the cut would pass the gate. A project that was over those limits
+sees the findings they hid. The tool still reports one issue for each line (`issues.uniq-by-line`),
+unless the project turns that off.
+
 A project whose house style conflicts with PMD's defaults (say, javadoc-on-everything
 or one-assert-per-test) writes a standard [PMD ruleset](https://pmd.github.io/pmd/pmd_userdocs_making_rulesets.html)
 excluding those rules, drops it at the workspace root as `pmd-ruleset.xml`, and adds it

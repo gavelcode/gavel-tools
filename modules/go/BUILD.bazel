@@ -2,3 +2,9 @@ exports_files([
     "BUILD.bazel",
     "MODULE.bazel",
 ])
+
+alias(
+    name = "golangci_lint",
+    actual = "@golangci_lint//:golangci-lint",
+    visibility = ["//visibility:public"],
+)

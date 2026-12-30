@@ -141,6 +141,13 @@ func TestBuildArgs_WithConfigFile(t *testing.T) {
 	assert.Contains(t, args, "--config=.golangci.yml")
 }
 
+func TestBuildArgs_AsksForTheWholeList(t *testing.T) {
+	args := buildLintArgs("./pkg", "/tmp/out.sarif", false, "--config=.golangci.yml")
+
+	assert.Contains(t, args, "--max-issues-per-linter=0")
+	assert.Contains(t, args, "--max-same-issues=0")
+}
+
 func TestBuildArgs_SARIFOutput(t *testing.T) {
 	args := buildLintArgs("./pkg", "/tmp/out.sarif", false, "")
 
