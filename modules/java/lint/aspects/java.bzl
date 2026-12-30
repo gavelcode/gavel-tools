@@ -17,6 +17,7 @@ load(
     _submission_output_groups = "submission_output_groups",
 )
 load("@rules_java//java/common:java_info.bzl", "JavaInfo")
+load("@rules_java//java/common:java_plugin_info.bzl", "JavaPluginInfo")
 
 def _collect_java_srcs(ctx):
     srcs = []
@@ -25,8 +26,30 @@ def _collect_java_srcs(ctx):
             srcs.extend(src.files.to_list())
     return [src for src in srcs if src.extension == "java"]
 
+def _collect_srcjars(ctx):
+    srcjars = []
+    if hasattr(ctx.rule.attr, "srcs"):
+        for src in ctx.rule.attr.srcs:
+            srcjars.extend(src.files.to_list())
+    return [src for src in srcjars if src.extension == "srcjar"]
+
 def _java_runtime_output_jars(target):
     return [jar for jar in target[JavaInfo].runtime_output_jars if jar.extension == "jar"]
+
+def _annotation_processors(ctx):
+    plugin_data = []
+    for plugin in getattr(ctx.rule.attr, "plugins", []):
+        if JavaPluginInfo in plugin:
+            plugin_data.append(plugin[JavaPluginInfo].plugins)
+    for dep in getattr(ctx.rule.attr, "deps", []):
+        if JavaPluginInfo in dep:
+            plugin_data.append(dep[JavaPluginInfo].plugins)
+        if JavaInfo in dep:
+            plugin_data.append(dep[JavaInfo].plugins)
+    jars = depset(transitive = [data.processor_jars for data in plugin_data])
+    data_files = depset(transitive = [data.processor_data for data in plugin_data])
+    classes = depset(transitive = [data.processor_classes for data in plugin_data])
+    return struct(jars = jars, data = data_files, classes = classes)
 
 def _jvm_env(java_runtime):
     return {
@@ -226,13 +249,22 @@ def _java_error_prone_aspect_impl(target, ctx):
     ]
     if classpath_str:
         args.extend(["--classpath", classpath_str])
+    processors = _annotation_processors(ctx)
+    processor_jars = [ctx.file._checker_qual_jar] + processors.jars.to_list()
+    args.extend(["--processor-path", ":".join([jar.path for jar in processor_jars])])
+    processor_classes = processors.classes.to_list()
+    if processor_classes:
+        args.extend(["--processors", ",".join(processor_classes)])
+    srcjars = _collect_srcjars(ctx)
+    if srcjars:
+        args.extend(["--srcjars", ":".join([srcjar.path for srcjar in srcjars])])
     args.extend([src.path for src in srcs])
 
     ctx.actions.run(
         executable = gavel_lint_binary(ctx),
         inputs = depset(
-            direct = srcs + classpath_jars + [ctx.file._error_prone_jar, ctx.file._dataflow_jar] + _lint_config_files(ctx),
-            transitive = [java_runtime.files],
+            direct = srcs + srcjars + classpath_jars + [ctx.file._error_prone_jar, ctx.file._dataflow_jar, ctx.file._checker_qual_jar] + _lint_config_files(ctx),
+            transitive = [java_runtime.files, processors.jars, processors.data],
         ),
         outputs = [output],
         arguments = ["error-prone"] + args,
@@ -258,6 +290,11 @@ java_error_prone_submission_aspect = aspect(
         ),
         "_dataflow_jar": attr.label(
             default = Label("@error_prone//:dataflow_errorprone.jar"),
+            allow_single_file = True,
+            cfg = "exec",
+        ),
+        "_checker_qual_jar": attr.label(
+            default = Label("@error_prone//:checker_qual.jar"),
             allow_single_file = True,
             cfg = "exec",
         ),

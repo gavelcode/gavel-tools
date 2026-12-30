@@ -1,0 +1,7 @@
+package testdata;
+
+public class FromJar {
+  public static int two() {
+    return 2;
+  }
+}

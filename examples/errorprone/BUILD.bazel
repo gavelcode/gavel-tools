@@ -1,0 +1,105 @@
+load("@rules_go//go:def.bzl", "go_test")
+
+# gazelle:exclude testdata
+load("@rules_java//java:defs.bzl", "java_import", "java_library", "java_plugin")
+load(":report.bzl", "error_prone_report")
+
+java_library(
+    name = "annotation",
+    srcs = ["testdata/Gen.java"],
+)
+
+java_library(
+    name = "processor_lib",
+    srcs = ["testdata/GenProcessor.java"],
+    deps = [":annotation"],
+)
+
+java_plugin(
+    name = "gen_plugin",
+    processor_class = "testdata.GenProcessor",
+    deps = [":processor_lib"],
+)
+
+java_library(
+    name = "with_plugins",
+    srcs = ["testdata/UsesPlugin.java"],
+    plugins = [":gen_plugin"],
+    deps = [":annotation"],
+)
+
+java_library(
+    name = "exporting",
+    exported_plugins = [":gen_plugin"],
+    exports = [":annotation"],
+)
+
+java_library(
+    name = "with_exported_plugins",
+    srcs = ["testdata/UsesExportedPlugin.java"],
+    deps = [":exporting"],
+)
+
+java_library(
+    name = "with_plugin_and_finding",
+    srcs = ["testdata/UsesPluginWithFinding.java"],
+    plugins = [":gen_plugin"],
+    deps = [":annotation"],
+)
+
+java_import(
+    name = "lombok_jar",
+    jars = ["@lombok//file"],
+)
+
+java_plugin(
+    name = "lombok_plugin",
+    processor_class = "lombok.launch.AnnotationProcessorHider$AnnotationProcessor",
+    deps = [":lombok_jar"],
+)
+
+java_library(
+    name = "with_lombok",
+    srcs = ["testdata/UsesLombok.java"],
+    neverlink = False,
+    plugins = [":lombok_plugin"],
+    deps = [":lombok_jar"],
+)
+
+genrule(
+    name = "gen_srcjar",
+    srcs = ["testdata/FromJar.java.txt"],
+    outs = ["gen.srcjar"],
+    cmd = "$(location @bazel_tools//tools/zip:zipper) c $@ testdata/FromJar.java=$(location testdata/FromJar.java.txt)",
+    tools = ["@bazel_tools//tools/zip:zipper"],
+)
+
+java_library(
+    name = "with_srcjar",
+    srcs = [
+        "testdata/UsesSrcjar.java",
+        ":gen.srcjar",
+    ],
+)
+
+error_prone_report(
+    name = "report",
+    deps = [
+        ":with_exported_plugins",
+        ":with_lombok",
+        ":with_plugin_and_finding",
+        ":with_plugins",
+        ":with_srcjar",
+    ],
+)
+
+go_test(
+    name = "errorprone_test",
+    srcs = ["errorprone_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)
