@@ -77,6 +77,7 @@ func TestBuildArgs_WithConfig(t *testing.T) {
 	assert.Equal(t, []string{
 		"--format", "json",
 		"--output-file", "/tmp/report.json",
+		"--no-warn-ignored",
 		"--config", "eslint.config.js",
 		"src/app.tsx",
 		"src/main.ts",
@@ -89,6 +90,7 @@ func TestBuildArgs_WithoutConfig(t *testing.T) {
 	assert.Equal(t, []string{
 		"--format", "json",
 		"--output-file", "/tmp/report.json",
+		"--no-warn-ignored",
 		"src/app.tsx",
 	}, got)
 }
@@ -96,8 +98,8 @@ func TestBuildArgs_WithoutConfig(t *testing.T) {
 func TestBuildArgs_SingleFile(t *testing.T) {
 	got := buildArgs("/tmp/out.sarif", "", []string{"index.ts"})
 
-	assert.Len(t, got, 5)
-	assert.Equal(t, "index.ts", got[4])
+	assert.Len(t, got, 6)
+	assert.Equal(t, "index.ts", got[5])
 }
 
 func TestIsLintExitCode_LintFailure(t *testing.T) {

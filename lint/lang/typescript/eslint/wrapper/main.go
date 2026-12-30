@@ -146,6 +146,7 @@ func buildArgs(reportPath, config string, files []string) []string {
 	arguments := []string{
 		"--format", "json",
 		"--output-file", reportPath,
+		"--no-warn-ignored",
 	}
 	if config != "" {
 		arguments = append(arguments, "--config", config)
