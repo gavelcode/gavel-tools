@@ -15,10 +15,19 @@ go_library(
 go_test(
     name = "wrapper_test",
     srcs = [
+        "limit_test.go",
         "main_test.go",
         "worker_test.go",
     ],
+    data = [
+        "@gavel_tools_go//:golangci_lint",  # keep
+        "@rules_go//go",  # keep
+    ],
     embed = [":wrapper"],
+    env = {
+        "GAVEL_TEST_GO": "$(rlocationpath @rules_go//go)",  # keep
+        "GAVEL_TEST_GOLANGCI_LINT": "$(rlocationpath @gavel_tools_go//:golangci_lint)",  # keep
+    },
     deps = [
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",

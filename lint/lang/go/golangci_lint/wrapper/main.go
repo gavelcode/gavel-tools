@@ -293,6 +293,8 @@ func buildLintArgs(packageDir, outputPath string, skipTests bool, configArg stri
 		packageDir,
 		"--issues-exit-code=0",
 		"--allow-parallel-runners",
+		"--max-issues-per-linter=0",
+		"--max-same-issues=0",
 		"--output.sarif.path=" + outputPath,
 	}
 	if skipTests {
