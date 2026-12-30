@@ -28,6 +28,17 @@ use_repo(gavel_lint, "gavel_lint_toolchains")
 
 register_toolchains("@gavel_lint_toolchains//:all")
 
+bazel_dep(name = "rules_java", version = "9.1.0", dev_dependency = True)
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "lombok",
+    downloaded_file_path = "lombok.jar",
+    sha256 = "3488a4e9994c26596baaceebee58cad36a50e3bdaec5be72b5834d3c3b560306",
+    urls = ["https://repo1.maven.org/maven2/org/projectlombok/lombok/1.18.42/lombok-1.18.42.jar"],
+)
+
 bazel_dep(name = "gavel_tools_go", version = "0.11.0", dev_dependency = True)
 bazel_dep(name = "gavel_tools_java", version = "0.11.0", dev_dependency = True)
 bazel_dep(name = "gavel_tools_python", version = "0.11.0", dev_dependency = True)

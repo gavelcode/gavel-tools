@@ -1,11 +1,13 @@
 package wrapper
 
 import (
+	"archive/zip"
 	"bytes"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -106,6 +108,9 @@ func Main(arguments []string) int {
 	javacFlag := flags.String("javac", "", "Path to the javac binary")
 	outputPath := flags.String("out", "", "SARIF output path")
 	classpath := flags.String("classpath", "", "Compilation classpath (colon-separated)")
+	processorPath := flags.String("processor-path", "", "Annotation processor jars of the target (colon-separated)")
+	srcjars := flags.String("srcjars", "", "Source jars of the target (colon-separated)")
+	processorClasses := flags.String("processors", "", "Annotation processor classes of the target (comma-separated)")
 	_ = flags.Parse(arguments)
 
 	if *outputPath == "" {
@@ -118,32 +123,27 @@ func Main(arguments []string) int {
 		return missingArgCode
 	}
 
-	if err := run(*errorProneJar, *dataflowJar, *javacFlag, *outputPath, *classpath, files); err != nil {
+	if err := run(*errorProneJar, *dataflowJar, *javacFlag, *outputPath, *classpath, targetInputs{processorPath: *processorPath, processorClasses: *processorClasses, srcjars: *srcjars}, files); err != nil {
 		fmt.Fprintf(os.Stderr, "run error-prone: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func run(errorProneJar, dataflowJar, javacPath, outputPath, classpath string, files []string) error {
+type targetInputs struct {
+	processorPath    string
+	processorClasses string
+	srcjars          string
+}
+
+func run(errorProneJar, dataflowJar, javacPath, outputPath, classpath string, target targetInputs, files []string) error {
 	if err := os.MkdirAll(filepath.Dir(outputPath), dirPermission); err != nil {
 		return fmt.Errorf("create output dir: %w", err)
 	}
 
-	errorProneJar = resolveBazelExternal(errorProneJar)
-	if dataflowJar != "" {
-		dataflowJar = resolveBazelExternal(dataflowJar)
-	}
-
-	var javac string
-	var err error
-	if javacPath != "" {
-		javac = javacPath
-	} else {
-		javac, err = findJavac()
-		if err != nil {
-			return err
-		}
+	javac, err := resolveJavac(javacPath)
+	if err != nil {
+		return err
 	}
 
 	tmpDir, err := os.MkdirTemp("", "gavel-errorprone-*")
@@ -158,28 +158,123 @@ func run(errorProneJar, dataflowJar, javacPath, outputPath, classpath string, fi
 	}
 	defer func() { _ = os.Remove(fileList) }()
 
-	processorpath := errorProneJar
-	if dataflowJar != "" {
-		processorpath = errorProneJar + ":" + dataflowJar
+	unpackedDir, err := unpackSrcjars(target.srcjars)
+	if err != nil {
+		return err
+	}
+	if unpackedDir != "" {
+		defer func() { _ = os.RemoveAll(unpackedDir) }()
 	}
 
-	arguments := buildJavacArgs(processorpath, classpath, tmpDir, fileList)
+	arguments := buildJavacArgs(processorPathOf(errorProneJar, dataflowJar, target), target.processorClasses, unpackedDir, classpath, tmpDir, fileList)
+	stderrStr, runErr := runJavac(javac, arguments)
+
+	findings := withoutFilesUnder(parseDiagnostics(stderrStr), unpackedDir)
+	invocation := executionInvocation(runErr, detectCompilerErrors(stderrStr), stderrStr, findings)
+	return writeSARIF(outputPath, toSARIF(findings, invocation))
+}
+
+func resolveJavac(javacPath string) (string, error) {
+	if javacPath != "" {
+		return javacPath, nil
+	}
+	return findJavac()
+}
+
+func processorPathOf(errorProneJar, dataflowJar string, target targetInputs) string {
+	processorpath := resolveBazelExternal(errorProneJar)
+	if dataflowJar != "" {
+		processorpath += ":" + resolveBazelExternal(dataflowJar)
+	}
+	if target.processorPath != "" {
+		processorpath += ":" + target.processorPath
+	}
+	return processorpath
+}
+
+func runJavac(javac string, arguments []string) (string, error) {
 	command := exec.Command(javac, arguments...)
 	var stderr bytes.Buffer
 	command.Stdout = os.Stdout
 	command.Stderr = &stderr
 	command.Env = os.Environ()
-
 	runErr := command.Run()
-
-	stderrStr := stderr.String()
-	if stderrStr != "" {
-		fmt.Fprint(os.Stderr, stderrStr)
+	if stderr.Len() > 0 {
+		fmt.Fprint(os.Stderr, stderr.String())
 	}
+	return stderr.String(), runErr
+}
 
-	findings := parseDiagnostics(stderrStr)
-	invocation := executionInvocation(runErr, detectCompilerErrors(stderrStr), stderrStr, findings)
-	return writeSARIF(outputPath, toSARIF(findings, invocation))
+func unpackSrcjars(srcjars string) (string, error) {
+	if srcjars == "" {
+		return "", nil
+	}
+	directory, err := os.MkdirTemp("", "gavel-errorprone-srcjars-*")
+	if err != nil {
+		return "", fmt.Errorf("create srcjar dir: %w", err)
+	}
+	for _, jar := range strings.Split(srcjars, ":") {
+		if err := extractSrcjars(jar, directory); err != nil {
+			_ = os.RemoveAll(directory)
+			return "", err
+		}
+	}
+	return directory, nil
+}
+
+func extractSrcjars(jar, destination string) error {
+	reader, err := zip.OpenReader(jar)
+	if err != nil {
+		return fmt.Errorf("open srcjar: %w", err)
+	}
+	defer func() { _ = reader.Close() }()
+	root := filepath.Clean(destination) + string(os.PathSeparator)
+	for _, entry := range reader.File {
+		target := filepath.Join(destination, entry.Name)
+		if !strings.HasPrefix(target, root) {
+			return fmt.Errorf("srcjar entry %q leaves the directory", entry.Name)
+		}
+		if entry.FileInfo().IsDir() {
+			continue
+		}
+		if err := extractEntry(entry, target); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func extractEntry(entry *zip.File, target string) error {
+	if err := os.MkdirAll(filepath.Dir(target), dirPermission); err != nil {
+		return fmt.Errorf("create srcjar entry dir: %w", err)
+	}
+	source, err := entry.Open()
+	if err != nil {
+		return fmt.Errorf("open srcjar entry: %w", err)
+	}
+	defer func() { _ = source.Close() }()
+	destination, err := os.Create(target)
+	if err != nil {
+		return fmt.Errorf("create srcjar entry: %w", err)
+	}
+	_, copyErr := io.Copy(destination, source)
+	if err := errors.Join(copyErr, destination.Close()); err != nil {
+		return fmt.Errorf("write srcjar entry: %w", err)
+	}
+	return nil
+}
+
+func withoutFilesUnder(findings []finding, directory string) []finding {
+	if directory == "" {
+		return findings
+	}
+	remaining := make([]finding, 0, len(findings))
+	for _, diagnostic := range findings {
+		if !strings.HasPrefix(diagnostic.File, directory) {
+			remaining = append(remaining, diagnostic)
+		}
+	}
+	return remaining
 }
 
 func detectCompilerErrors(stderr string) []string {
@@ -254,7 +349,7 @@ func compileErrorNote(compileErrors []string) string {
 		len(compileErrors), compileErrors[0])
 }
 
-func buildJavacArgs(processorpath, classpath, tmpDir, fileList string) []string {
+func buildJavacArgs(processorpath, processorClasses, sourcepath, classpath, tmpDir, fileList string) []string {
 	arguments := make([]string, 0, len(javacAddExports)+baseTen)
 	arguments = append(arguments, javacAddExports...)
 	arguments = append(arguments,
@@ -267,6 +362,14 @@ func buildJavacArgs(processorpath, classpath, tmpDir, fileList string) []string 
 		"-Xmaxerrs", maxDiagnostics,
 		"-d", tmpDir,
 	)
+
+	if processorClasses != "" {
+		arguments = append(arguments, "-processor", processorClasses)
+	}
+
+	if sourcepath != "" {
+		arguments = append(arguments, "-sourcepath", sourcepath)
+	}
 
 	if classpath != "" {
 		arguments = append(arguments, "-classpath", classpath)

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -68,7 +69,7 @@ func TestRun_MkdirAllError(t *testing.T) {
 	epJar := filepath.Join(t.TempDir(), "ep.jar")
 	require.NoError(t, os.WriteFile(epJar, []byte("fake"), 0o644))
 
-	err := run(epJar, "", javac, "/dev/null/impossible/out.sarif", "", []string{"Test.java"})
+	err := run(epJar, "", javac, "/dev/null/impossible/out.sarif", "", targetInputs{}, []string{"Test.java"})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "create output dir")
@@ -79,7 +80,7 @@ func TestRun_JavacNotFound(t *testing.T) {
 	t.Setenv("JAVA_HOME", "")
 	out := filepath.Join(t.TempDir(), "out", "result.sarif")
 
-	err := run("ep.jar", "", "", out, "", []string{"Test.java"})
+	err := run("ep.jar", "", "", out, "", targetInputs{}, []string{"Test.java"})
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "javac not found")
@@ -93,7 +94,7 @@ func TestRun_WithDataflowJar(t *testing.T) {
 	require.NoError(t, os.WriteFile(dfJar, []byte("fake"), 0o644))
 	out := filepath.Join(t.TempDir(), "out.sarif")
 
-	err := run(epJar, dfJar, javac, out, "", []string{"Test.java"})
+	err := run(epJar, dfJar, javac, out, "", targetInputs{}, []string{"Test.java"})
 
 	require.NoError(t, err)
 }
@@ -104,7 +105,7 @@ func TestRun_WithClasspath(t *testing.T) {
 	require.NoError(t, os.WriteFile(epJar, []byte("fake"), 0o644))
 	out := filepath.Join(t.TempDir(), "out.sarif")
 
-	err := run(epJar, "", javac, out, "/path/to/dep.jar", []string{"Test.java"})
+	err := run(epJar, "", javac, out, "/path/to/dep.jar", targetInputs{}, []string{"Test.java"})
 
 	require.NoError(t, err)
 }
@@ -191,7 +192,7 @@ func TestJavacLevelToSARIF(t *testing.T) {
 }
 
 func TestBuildJavacArgs(t *testing.T) {
-	args := buildJavacArgs("/path/to/ep.jar:/path/to/df.jar", "/path/to/dep.jar", "/tmp/out", "/tmp/files.txt")
+	args := buildJavacArgs("/path/to/ep.jar:/path/to/df.jar", "", "", "/path/to/dep.jar", "/tmp/out", "/tmp/files.txt")
 
 	assert.Contains(t, args, "-XDcompilePolicy=simple")
 	assert.Contains(t, args, "-processorpath")
@@ -202,8 +203,228 @@ func TestBuildJavacArgs(t *testing.T) {
 	assert.Contains(t, args, "@/tmp/files.txt")
 }
 
+func TestBuildJavacArgs_NamesTheProcessorsOfTheTarget(t *testing.T) {
+	args := buildJavacArgs("/ep.jar:/lombok.jar", "lombok.launch.A,dagger.B", "", "", "/tmp/out", "/tmp/files.txt")
+
+	assert.Contains(t, args, "/ep.jar:/lombok.jar")
+	index := slices.Index(args, "-processor")
+	require.GreaterOrEqual(t, index, 0)
+	assert.Equal(t, "lombok.launch.A,dagger.B", args[index+1])
+}
+
+func TestBuildJavacArgs_LeavesDiscoveryToJavacWhenNoProcessorIsNamed(t *testing.T) {
+	args := buildJavacArgs("/ep.jar", "", "", "", "/tmp/out", "/tmp/files.txt")
+
+	assert.NotContains(t, args, "-processor")
+}
+
+func TestRun_PutsTheProcessorsOfTheTargetNextToErrorProne(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "args")
+	javac := filepath.Join(dir, "javac")
+	require.NoError(t, os.WriteFile(javac, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+record+"\n"), 0o755))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run("/ep.jar", "", javac, out, "", targetInputs{processorPath: "/gen.jar", processorClasses: "x.Gen"}, []string{"T.java"}))
+
+	data, err := os.ReadFile(record)
+	require.NoError(t, err)
+	lines := strings.Split(string(data), "\n")
+	assert.Contains(t, lines, "/ep.jar:/gen.jar")
+	assert.Contains(t, lines, "x.Gen")
+}
+
+func writeSrcjar(t *testing.T, entries map[string]string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "gen.srcjar")
+	file, err := os.Create(path)
+	require.NoError(t, err)
+	writer := zip.NewWriter(file)
+	for name, body := range entries {
+		entry, createErr := writer.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Store})
+		require.NoError(t, createErr)
+		_, writeErr := entry.Write([]byte(body))
+		require.NoError(t, writeErr)
+	}
+	require.NoError(t, writer.Close())
+	require.NoError(t, file.Close())
+	return path
+}
+
+func TestExtractSrcjars_UnpacksTheSourcesForTheSourcepath(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"p/FromJar.java": "package p; class FromJar {}"})
+	into := t.TempDir()
+
+	require.NoError(t, extractSrcjars(jar, into))
+
+	body, err := os.ReadFile(filepath.Join(into, "p", "FromJar.java"))
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "class FromJar")
+}
+
+func TestExtractSrcjars_RefusesAnEntryThatLeavesTheDirectory(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"../escape.java": "x"})
+
+	assert.Error(t, extractSrcjars(jar, t.TempDir()))
+}
+
+func TestExtractSrcjars_ReportsAMissingJar(t *testing.T) {
+	assert.Error(t, extractSrcjars(filepath.Join(t.TempDir(), "missing.srcjar"), t.TempDir()))
+}
+
+func TestExtractSrcjars_SkipsFolderEntries(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"p/": "", "p/A.java": "class A {}"})
+	destination := t.TempDir()
+
+	require.NoError(t, extractSrcjars(jar, destination))
+
+	_, err := os.Stat(filepath.Join(destination, "p", "A.java"))
+	assert.NoError(t, err)
+}
+
+func TestExtractSrcjars_ReportsAnEntryThatCannotBeWritten(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"p/A.java": "class A {}"})
+	destination := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(destination, "p"), []byte("a file where a folder is needed"), 0o644))
+
+	assert.Error(t, extractSrcjars(jar, destination))
+}
+
+func TestExtractSrcjars_ReportsAFileThatCannotBeCreated(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"A.java": "class A {}"})
+	destination := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(destination, "A.java"), 0o755))
+
+	assert.Error(t, extractSrcjars(jar, destination))
+}
+
+func TestExtractSrcjars_ReportsAnEntryWhoseContentIsCorrupt(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"A.java": "class AAAAAAAAAAAAAAAA {}"})
+	data, err := os.ReadFile(jar)
+	require.NoError(t, err)
+	index := strings.Index(string(data), "AAAAAAAA")
+	require.GreaterOrEqual(t, index, 0, "the entry is stored, not compressed")
+	data[index] = 'B'
+	require.NoError(t, os.WriteFile(jar, data, 0o644))
+
+	assert.Error(t, extractSrcjars(jar, t.TempDir()))
+}
+
+func TestExtractSrcjars_ReportsAnEntryPackedInAWayItDoesNotKnow(t *testing.T) {
+	jar := filepath.Join(t.TempDir(), "sources.srcjar")
+	file, err := os.Create(jar)
+	require.NoError(t, err)
+	archive := zip.NewWriter(file)
+	_, err = archive.CreateRaw(&zip.FileHeader{Name: "a/A.java", Method: 99})
+	require.NoError(t, err)
+	require.NoError(t, archive.Close())
+	require.NoError(t, file.Close())
+
+	err = extractSrcjars(jar, t.TempDir())
+
+	require.ErrorContains(t, err, "open srcjar entry")
+}
+
+func TestUnpackSrcjars_FailsWhenTheFolderCannotBeCreated(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"A.java": "class A {}"})
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	_, err := unpackSrcjars(jar)
+
+	assert.Error(t, err)
+}
+
+func TestRun_FailsWhenTheWorkFolderCannotBeCreated(t *testing.T) {
+	javac := writeFakeScript(t, 0)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	assert.Error(t, run("/ep.jar", "", javac, out, "", targetInputs{}, []string{"T.java"}))
+}
+
+func TestUnpackSrcjars_UnpacksEveryJarIntoOneFolder(t *testing.T) {
+	first := writeSrcjar(t, map[string]string{"A.java": "class A {}"})
+	second := writeSrcjar(t, map[string]string{"B.java": "class B {}"})
+
+	directory, err := unpackSrcjars(first + ":" + second)
+
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = os.RemoveAll(directory) })
+	assert.FileExists(t, filepath.Join(directory, "A.java"))
+	assert.FileExists(t, filepath.Join(directory, "B.java"))
+}
+
+func TestUnpackSrcjars_ReturnsNothingWhenThereIsNoJar(t *testing.T) {
+	directory, err := unpackSrcjars("")
+
+	require.NoError(t, err)
+	assert.Empty(t, directory)
+}
+
+func TestUnpackSrcjars_FailsAndCleansUpWhenAJarCannotBeOpened(t *testing.T) {
+	_, err := unpackSrcjars(filepath.Join(t.TempDir(), "missing.srcjar"))
+
+	assert.Error(t, err)
+}
+
+func TestRun_StopsWhenASrcjarCannotBeOpened(t *testing.T) {
+	javac := writeFakeScript(t, 0)
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	err := run("/ep.jar", "", javac, out, "", targetInputs{srcjars: filepath.Join(t.TempDir(), "missing.srcjar")}, []string{"T.java"})
+
+	assert.Error(t, err)
+}
+
+func TestRun_LeavesOutTheFindingsOfUnpackedSources(t *testing.T) {
+	jar := writeSrcjar(t, map[string]string{"G.java": "class G {}"})
+	dir := t.TempDir()
+	javac := filepath.Join(dir, "javac")
+	script := "#!/bin/sh\nfor a in \"$@\"; do last=\"$prev\"; if [ \"$prev\" = \"-sourcepath\" ]; then src=\"$a\"; fi; prev=\"$a\"; done\n" +
+		"echo \"$src/G.java:1: warning: [Generated] in unpacked source\" >&2\n" +
+		"echo \"T.java:2: warning: [Mine] in the target\" >&2\n"
+	require.NoError(t, os.WriteFile(javac, []byte(script), 0o755))
+	out := filepath.Join(dir, "out.sarif")
+
+	require.NoError(t, run("/ep.jar", "", javac, out, "", targetInputs{srcjars: jar}, []string{"T.java"}))
+
+	data, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "Mine")
+	assert.NotContains(t, string(data), "Generated")
+}
+
+func TestRun_PassesNoProcessorFlagWhenThePathHasNoClasses(t *testing.T) {
+	dir := t.TempDir()
+	record := filepath.Join(dir, "args")
+	javac := filepath.Join(dir, "javac")
+	require.NoError(t, os.WriteFile(javac, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" > "+record+"\n"), 0o755))
+
+	require.NoError(t, run("/ep.jar", "/df.jar", javac, filepath.Join(dir, "out.sarif"), "", targetInputs{processorPath: "/gen.jar"}, []string{"T.java"}))
+
+	data, err := os.ReadFile(record)
+	require.NoError(t, err)
+	lines := strings.Split(string(data), "\n")
+	assert.Contains(t, lines, "/ep.jar:/df.jar:/gen.jar")
+	assert.NotContains(t, lines, "-processor")
+}
+
+func TestBuildJavacArgs_LooksForGeneratedSourcesInTheSourcepath(t *testing.T) {
+	args := buildJavacArgs("/ep.jar", "", "/gen", "", "/tmp/out", "/tmp/files.txt")
+
+	index := slices.Index(args, "-sourcepath")
+	require.GreaterOrEqual(t, index, 0)
+	assert.Equal(t, "/gen", args[index+1])
+}
+
+func TestWithoutFilesUnder_DropsTheFindingsOfUnpackedSources(t *testing.T) {
+	kept := withoutFilesUnder([]finding{{File: "/gen/p/A.java"}, {File: "src/B.java"}}, "/gen")
+
+	assert.Equal(t, []finding{{File: "src/B.java"}}, kept)
+}
+
 func TestBuildJavacArgsNoClasspath(t *testing.T) {
-	args := buildJavacArgs("/path/to/ep.jar", "", "/tmp/out", "/tmp/files.txt")
+	args := buildJavacArgs("/path/to/ep.jar", "", "", "", "/tmp/out", "/tmp/files.txt")
 
 	assert.NotContains(t, args, "-classpath")
 }
@@ -491,7 +712,7 @@ func TestExecutionInvocation_TruncatedWarningsAreIncomplete(t *testing.T) {
 }
 
 func TestBuildJavacArgs_LiftsTheDiagnosticLimits(t *testing.T) {
-	args := buildJavacArgs("/ep.jar", "", "/tmp/out", "/tmp/files.txt")
+	args := buildJavacArgs("/ep.jar", "", "", "", "/tmp/out", "/tmp/files.txt")
 
 	assert.Contains(t, args, "-Xmaxwarns")
 	assert.Contains(t, args, "-Xmaxerrs")
@@ -564,7 +785,7 @@ func TestRun_UnknownPluginWithRealJavacIsFailed(t *testing.T) {
 	require.NoError(t, os.WriteFile(source, []byte("public class A {}\n"), 0o644))
 	out := filepath.Join(dir, "out.sarif")
 
-	require.NoError(t, run(filepath.Join(dir, "missing.jar"), "", javac, out, "", []string{source}))
+	require.NoError(t, run(filepath.Join(dir, "missing.jar"), "", javac, out, "", targetInputs{}, []string{source}))
 
 	invocation, results := readInvocation(t, out)
 	assert.Equal(t, false, invocation["executionSuccessful"])
@@ -588,7 +809,7 @@ func TestRun_MoreThanAHundredWarningsWithRealJavacAreAllReported(t *testing.T) {
 	out := filepath.Join(dir, "out.sarif")
 	t.Setenv("JDK_JAVAC_OPTIONS", "-Xlint:all")
 
-	require.NoError(t, run(jar, "", javac, out, "", []string{source}))
+	require.NoError(t, run(jar, "", javac, out, "", targetInputs{}, []string{source}))
 
 	invocation, results := readInvocation(t, out)
 	assert.Equal(t, 150, len(results))

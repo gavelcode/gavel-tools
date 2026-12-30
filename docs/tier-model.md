@@ -170,6 +170,12 @@ raw, unrepaired output tree.
   (`compilation_info`). `transitive_compile_time_jars` is what others compile
   against the target, and it is empty for leaf targets such as `java_test`, so
   every symbol would be reported as missing.
+- **Error Prone replays what the target's own compile does.** The processors of the
+  target (its `plugins`, and the `JavaInfo.plugins` of its `deps`, which carries
+  `exported_plugins`) go on `-processorpath` and `-processor` next to Error Prone, and the
+  sources in a `srcjar` are unpacked onto `-sourcepath`, their own findings dropped.
+  `checker-qual` goes on the processor path too: without it, dataflow checks crash.
+  `examples/errorprone` holds the cases.
 - **Error Prone failures are of two kinds.** If javac cannot start, or ends in
   error without a compile error or a finding of level error (an unknown plug-in,
   a crash, out of memory), the run failed. If it starts but hits compilation
