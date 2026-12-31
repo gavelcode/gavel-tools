@@ -1,6 +1,6 @@
 module(
     name = "gavel_tools",
-    version = "0.12.0",
+    version = "0.13.0",
     bazel_compatibility = [">=9.0.0"],
     compatibility_level = 1,
 )
@@ -39,13 +39,13 @@ http_file(
     urls = ["https://repo1.maven.org/maven2/org/projectlombok/lombok/1.18.42/lombok-1.18.42.jar"],
 )
 
-bazel_dep(name = "gavel_tools_go", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_java", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_python", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_typescript", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_web", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_rust", version = "0.12.0", dev_dependency = True)
-bazel_dep(name = "gavel_tools_rust_rs", version = "0.12.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_go", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_java", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_python", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_typescript", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_web", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_rust", version = "0.13.0", dev_dependency = True)
+bazel_dep(name = "gavel_tools_rust_rs", version = "0.13.0", dev_dependency = True)
 
 local_path_override(
     module_name = "gavel_tools_go",
