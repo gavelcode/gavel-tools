@@ -225,8 +225,20 @@ cp %s "$o"
 
 func runAndRead(t *testing.T, ruff string) map[string]any {
 	t.Helper()
+	return runOnAndRead(t, ruff, sourceFile(t, "bad.py", "x = 1\n"))
+}
+
+func sourceFile(t *testing.T, name, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	return path
+}
+
+func runOnAndRead(t *testing.T, ruff string, files ...string) map[string]any {
+	t.Helper()
 	out := filepath.Join(t.TempDir(), "out.sarif")
-	require.NoError(t, run(ruff, out, []string{"bad.py"}))
+	require.NoError(t, run(ruff, out, files))
 	data, err := os.ReadFile(out)
 	require.NoError(t, err)
 	var document map[string]any
@@ -338,4 +350,40 @@ func TestRun_ASyntaxErrorWithoutAMessageDoesNotPanic(t *testing.T) {
 	_, notes := invocationNotes(t, run)
 	require.Len(t, notes, 1)
 	assert.Contains(t, notes[0], "1 file(s)")
+}
+
+func TestRun_AFileThatIsNotUTF8MakesTheRunIncompleteAlsoWhenRuffReportsNothing(t *testing.T) {
+	clean := sourceFile(t, "ok.py", "name = \"café\"\n")
+	marked := sourceFile(t, "marked.py", "\xef\xbb\xbfx = 1\n")
+	latin := sourceFile(t, "latin.py", "# -*- coding: latin-1 -*-\nname = \"caf\xe9\"\n")
+	another := sourceFile(t, "another.py", "\xff\xfex\x00")
+
+	_, whole := invocationNotes(t, runOnAndRead(t, writeFakeScript(t, 0), clean, marked))
+	successful, partial := invocationNotes(t, runOnAndRead(t, writeFakeScript(t, 0), clean, latin, marked, another))
+
+	assert.Empty(t, whole)
+	assert.True(t, successful)
+	require.Len(t, partial, 1)
+	assert.Contains(t, partial[0], "warning: 2 file(s) cannot be read as UTF-8")
+	assert.Contains(t, partial[0], "incomplete")
+	assert.Contains(t, partial[0], "First: "+latin)
+}
+
+func TestRun_AFileThatIsNotUTF8AndASyntaxErrorAreBothSaid(t *testing.T) {
+	latin := sourceFile(t, "latin.py", "name = \"caf\xe9\"\n")
+
+	_, notes := invocationNotes(t, runOnAndRead(t, writeRuffEmitting(t, realRuffSyntaxError), latin))
+
+	require.Len(t, notes, 2)
+	assert.Contains(t, notes[0], "2 file(s) have a syntax error")
+	assert.Contains(t, notes[1], "1 file(s) cannot be read as UTF-8")
+}
+
+func TestRun_AFileThatCannotBeReadMakesTheRunIncomplete(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.py")
+
+	_, notes := invocationNotes(t, runOnAndRead(t, writeFakeScript(t, 0), missing))
+
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0], "First: "+missing)
 }
