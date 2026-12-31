@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
@@ -62,16 +63,16 @@ func run(ruffPath, outputPath string, files []string) error {
 	if err := cmd.Run(); err != nil {
 		return sarif.WriteFailed(outputPath, "ruff", fmt.Sprintf("ruff failed to run: %v", err))
 	}
-	return finalize(outputPath)
+	return finalize(outputPath, files)
 }
 
 const syntaxErrorRuleID = "invalid-syntax"
 
-func finalize(outputPath string) error {
+func finalize(outputPath string, files []string) error {
 	return sarif.Amend(outputPath, func(runEntry map[string]any) {
 		syntax := collectSyntaxErrors(runEntry)
 		if _, exists := runEntry["invocations"]; !exists {
-			runEntry["invocations"] = []any{invocationFor(syntax)}
+			runEntry["invocations"] = []any{invocationFor(syntax, notUTF8(files))}
 		}
 	})
 }
@@ -126,13 +127,33 @@ func locationOf(result map[string]any) (string, int) {
 	return uri, int(line)
 }
 
-func invocationFor(syntax syntaxErrors) sarif.Invocation {
-	if syntax.files == 0 {
+func notUTF8(files []string) []string {
+	var unread []string
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil || !utf8.Valid(content) {
+			unread = append(unread, file)
+		}
+	}
+	return unread
+}
+
+func invocationFor(syntax syntaxErrors, unread []string) sarif.Invocation {
+	var notes []string
+	if syntax.files > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d file(s) have a syntax error, so ruff could not analyse them; results are incomplete. First: %s",
+			syntax.files, syntax.first))
+	}
+	if len(unread) > 0 {
+		notes = append(notes, fmt.Sprintf(
+			"%d file(s) cannot be read as UTF-8, so ruff did not analyse them; results are incomplete. First: %s",
+			len(unread), unread[0]))
+	}
+	if len(notes) == 0 {
 		return sarif.Successful()
 	}
-	return sarif.Degraded(fmt.Sprintf(
-		"%d file(s) have a syntax error, so ruff could not analyse them; results are incomplete. First: %s",
-		syntax.files, syntax.first))
+	return sarif.Degraded(notes...)
 }
 
 func buildArgs(outputPath string, files []string) []string {
