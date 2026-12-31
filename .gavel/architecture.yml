@@ -1,6 +1,14 @@
+layers:
+  gobinary_domain: ["examples/gobinary/testdata/domain/..."]
+  gobinary_infra: ["examples/gobinary/testdata/infra/..."]
+rules:
+  - name: gobinary-domain-not-infra
+    source: gobinary_domain
+    deny: [gobinary_infra]
 ddd:
   domain:
     - "examples/dddcheck/testdata/domain/..."
+    - "examples/gobinary/testdata/domain/..."
     - "examples/dddcheck/testdata/shop/**/domain/..."
   roles:
     aggregates: ["model", "aggregates"]

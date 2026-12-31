@@ -1,0 +1,26 @@
+# gazelle:exclude testdata
+load("@rules_go//go:def.bzl", "go_test")
+load(":report.bzl", "go_report")
+
+go_report(
+    name = "report",
+    targets = [
+        "//examples/gobinary/testdata/domain/model/both",
+        "//examples/gobinary/testdata/domain/model/cgo",
+        "//examples/gobinary/testdata/domain/model/direct",
+        "//examples/gobinary/testdata/domain/model/embedonly",
+        "//examples/gobinary/testdata/domain/model/library",
+        "//examples/gobinary/testdata/domain/model/platform",
+    ],
+)
+
+go_test(
+    name = "gobinary_test",
+    srcs = ["gobinary_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

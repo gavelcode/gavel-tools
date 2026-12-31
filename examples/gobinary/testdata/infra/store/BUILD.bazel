@@ -1,0 +1,8 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "store",
+    srcs = ["store.go"],
+    importpath = "github.com/gavelcode/gavel-tools/examples/gobinary/testdata/infra/store",
+    visibility = ["//examples/gobinary:__subpackages__"],
+)

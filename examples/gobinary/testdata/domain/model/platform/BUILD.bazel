@@ -1,0 +1,14 @@
+load("@rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "platform",
+    srcs = [
+        "main.go",
+        "name_linux.go",
+        "name_windows.go",
+    ],
+    goarch = "amd64",
+    goos = "windows",
+    pure = "on",
+    visibility = ["//examples/gobinary:__pkg__"],
+)

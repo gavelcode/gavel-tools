@@ -1,0 +1,16 @@
+load("@rules_go//go:def.bzl", "go_binary", "go_library")
+
+go_library(
+    name = "both_lib",
+    srcs = ["lib.go"],
+    importpath = "github.com/gavelcode/gavel-tools/examples/gobinary/testdata/domain/model/both",
+    visibility = ["//visibility:private"],
+    deps = ["//examples/gobinary/testdata/infra/store"],
+)
+
+go_binary(
+    name = "both",
+    srcs = ["main.go"],
+    embed = [":both_lib"],
+    visibility = ["//examples/gobinary:__pkg__"],
+)

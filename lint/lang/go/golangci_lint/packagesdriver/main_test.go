@@ -570,3 +570,9 @@ func TestMain_AnswersRequestWithPackagesJSON(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &resp))
 	assert.Equal(t, []string{"//v:v"}, resp.Roots)
 }
+
+func TestDropGenerated_RemovesTheCoverageShimOfABinary(t *testing.T) {
+	got := dropGenerated([]string{"/x/main.go", "/out/bin/x/tool_coverage_shim.go", "/x/not_coverage_shim_test.go"})
+
+	assert.Equal(t, []string{"/x/main.go", "/x/not_coverage_shim_test.go"}, got, "the shim rules_go adds under coverage imports a package the graph does not carry")
+}

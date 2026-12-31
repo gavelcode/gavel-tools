@@ -484,3 +484,72 @@ func TestRun_TheNoteNamesTheWorkspacePathNotTheSandboxOne(t *testing.T) {
 	assert.Contains(t, text, "First: p/s.go:3: p/s.go:3:9: syntax error")
 	assert.NotContains(t, text, "execroot")
 }
+
+const twoFilesReport = `{"version":"2.1.0","runs":[{"tool":{"driver":{"name":"golangci-lint"}},"results":[` +
+	`{"ruleId":"errcheck","level":"warning","message":{"text":"in the binary"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/main.go"},"region":{"startLine":4}}}]},` +
+	`{"ruleId":"errcheck","level":"warning","message":{"text":"in the library"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/lib.go"},"region":{"startLine":9}}}]},` +
+	`{"ruleId":"typecheck","level":"error","message":{"text":"undefined: x"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"p/lib.go"},"region":{"startLine":2}}}]},` +
+	`{"ruleId":"govet","level":"warning","message":{"text":"no place"}}` +
+	`]}]}`
+
+func resultTexts(t *testing.T, path string) []string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var document struct {
+		Runs []struct {
+			Results []struct {
+				Message struct {
+					Text string `json:"text"`
+				} `json:"message"`
+			} `json:"results"`
+		} `json:"runs"`
+	}
+	require.NoError(t, json.Unmarshal(data, &document))
+	texts := []string{}
+	for _, result := range document.Runs[0].Results {
+		texts = append(texts, result.Message.Text)
+	}
+	return texts
+}
+
+func TestParseOptions_CollectsEveryOnlyFile(t *testing.T) {
+	got, err := parseOptions([]string{"--package=p", "--out=o", "--only-file=p/a.go", "--only-file=p/b.go"}, flag.ContinueOnError, io.Discard)
+
+	require.NoError(t, err)
+	assert.Equal(t, []string{"p/a.go", "p/b.go"}, got.onlyFiles)
+}
+
+func TestRun_OnlyFileDropsTheFindingsOfTheOtherFilesOfThePackage(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: writeGolangciEmitting(t, twoFilesReport), packageDir: "./p", outputPath: out, onlyFiles: []string{"p/main.go"}}))
+
+	assert.Equal(t, []string{"in the binary", "undefined: x", "no place"}, resultTexts(t, out))
+}
+
+func TestRun_OnlyFileKeepsTheTypecheckErrorsSoTheRunStaysIncomplete(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: writeGolangciEmitting(t, twoFilesReport), packageDir: "./p", outputPath: out, onlyFiles: []string{"p/main.go"}}))
+
+	notes := invocationOf(t, out)["toolExecutionNotifications"].([]any)
+	require.Len(t, notes, 1)
+	assert.Contains(t, notes[0].(map[string]any)["message"].(map[string]any)["text"], "1 type-check error(s)")
+}
+
+func TestRun_WithoutOnlyFileKeepsEveryFinding(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: writeGolangciEmitting(t, twoFilesReport), packageDir: "./p", outputPath: out}))
+
+	assert.Equal(t, []string{"in the binary", "in the library", "undefined: x", "no place"}, resultTexts(t, out))
+}
+
+func TestRun_OnlyFileMatchesAPathWrittenWithDotSegments(t *testing.T) {
+	out := filepath.Join(t.TempDir(), "out.sarif")
+
+	require.NoError(t, runOnce(lintOptions{binary: writeGolangciEmitting(t, twoFilesReport), packageDir: "./p", outputPath: out, onlyFiles: []string{"./p/../p/lib.go"}}))
+
+	assert.Equal(t, []string{"in the library", "undefined: x", "no place"}, resultTexts(t, out))
+}

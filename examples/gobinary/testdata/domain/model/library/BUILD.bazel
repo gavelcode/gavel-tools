@@ -1,0 +1,9 @@
+load("@rules_go//go:def.bzl", "go_library")
+
+go_library(
+    name = "library",
+    srcs = ["plate.go"],
+    importpath = "github.com/gavelcode/gavel-tools/examples/gobinary/testdata/domain/model/library",
+    visibility = ["//examples/gobinary:__pkg__"],
+    deps = ["//examples/gobinary/testdata/infra/store"],
+)

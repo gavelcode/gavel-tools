@@ -141,6 +141,29 @@ or one-assert-per-test) writes a standard [PMD ruleset](https://pmd.github.io/pm
 excluding those rules, drops it at the workspace root as `pmd-ruleset.xml`, and adds it
 to the filegroup — no fork or module override needed.
 
+### Which Go targets the Go aspects check
+
+golangci-lint, archtest and dddcheck check every `go_library`, and golangci-lint also the
+`go_test`. They also check a `go_binary` (or any target that compiles Go and is not a library or a
+test) for the Go files it lists in its own `srcs`: code written directly in a binary has no library
+to be reached through. The examples in `examples/gobinary` are the reference.
+
+- **Only the files the target lists.** A binary that only has `embed` lists none and is skipped,
+  because its library is checked already. With `srcs` and `embed` together the binary's own files
+  are checked there and the library's once, by the library: the golangci-lint run sees the whole
+  package (it has to, to type-check it) and the wrapper keeps the findings of the listed files
+  (`--only-file`). dddcheck, which reads files and not the package, sees only the binary's files.
+- **Module prefix.** A binary usually has no `importpath`, and rules_go then invents one from the
+  directory. The prefix that archtest and dddcheck strip from imports is taken from the binary's
+  `importpath` when it has one, and otherwise from the `go_library` it embeds or depends on in the
+  same repository, which any import of the module has to go through.
+- **Another platform.** A binary built for a `goos`/`goarch` other than the toolchain's is checked
+  by archtest and dddcheck, which read source and do not care, and not by golangci-lint: the type
+  information of the standard library for that platform is not read correctly by the static driver, and
+  the run would only report a type-check error.
+- **Not covered:** `go_cross_binary` lists no source (the binary it points to is checked as itself),
+  and golangci-lint does not check cgo packages, library or binary (`context loading failed`).
+
 ### dddcheck: tactical-DDD rules for the domain layer
 
 dddcheck holds its rules (`D1`–`D23`) once, in a language-neutral engine
