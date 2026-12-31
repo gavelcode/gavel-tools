@@ -53,6 +53,18 @@ type lintOptions struct {
 	packageDir string
 	outputPath string
 	skipTests  bool
+	onlyFiles  []string
+}
+
+type fileList []string
+
+func (files *fileList) String() string {
+	return strings.Join(*files, ",")
+}
+
+func (files *fileList) Set(value string) error {
+	*files = append(*files, value)
+	return nil
 }
 
 func parseOptions(arguments []string, handling flag.ErrorHandling, usageOutput io.Writer) (lintOptions, error) {
@@ -67,6 +79,7 @@ func parseOptions(arguments []string, handling flag.ErrorHandling, usageOutput i
 	flags.StringVar(&lintOpts.packageDir, "package", "", "Go package directory to lint")
 	flags.StringVar(&lintOpts.outputPath, "out", "", "SARIF output path")
 	flags.BoolVar(&lintOpts.skipTests, "skip-tests", false, "Exclude test files from analysis")
+	flags.Var((*fileList)(&lintOpts.onlyFiles), "only-file", "Report only the findings of this file; repeat for each file (default: every file of the package)")
 	if err := flags.Parse(arguments); err != nil {
 		return lintOptions{}, fmt.Errorf("parse arguments: %w", err)
 	}
@@ -177,13 +190,14 @@ func lint(lintOpts lintOptions, runEnv environment) error {
 		}
 		return sarif.WriteFailed(outputPath, "golangci-lint", fmt.Sprintf("golangci-lint failed to run: %v", runErr))
 	}
-	return finalize(outputPath)
+	return finalize(outputPath, lintOpts.onlyFiles)
 }
 
 const typecheckRuleID = "typecheck"
 
-func finalize(outputPath string) error {
+func finalize(outputPath string, onlyFiles []string) error {
 	return sarif.Amend(outputPath, func(runEntry map[string]any) {
+		keepFiles(runEntry, onlyFiles)
 		if _, exists := runEntry["invocations"]; !exists {
 			runEntry["invocations"] = []any{map[string]any{"executionSuccessful": true}}
 		}
@@ -201,6 +215,40 @@ func finalize(outputPath string) error {
 			invocation["toolExecutionNotifications"] = append(notes, degraded.ToolExecutionNotifications[0])
 		}
 	})
+}
+
+func keepFiles(runEntry map[string]any, onlyFiles []string) {
+	if len(onlyFiles) == 0 {
+		return
+	}
+	wanted := map[string]bool{}
+	for _, file := range onlyFiles {
+		wanted[filepath.ToSlash(filepath.Clean(file))] = true
+	}
+	results, _ := runEntry["results"].([]any)
+	retained := make([]any, 0, len(results))
+	for _, entry := range results {
+		result, _ := entry.(map[string]any)
+		if isOfFiles(result, wanted) {
+			retained = append(retained, entry)
+		}
+	}
+	runEntry["results"] = retained
+}
+
+func isOfFiles(result map[string]any, wanted map[string]bool) bool {
+	if ruleID, _ := result["ruleId"].(string); ruleID == typecheckRuleID {
+		return true
+	}
+	locations, _ := result["locations"].([]any)
+	if len(locations) == 0 {
+		return true
+	}
+	location, _ := locations[0].(map[string]any)
+	physical, _ := location["physicalLocation"].(map[string]any)
+	artifact, _ := physical["artifactLocation"].(map[string]any)
+	uri, _ := artifact["uri"].(string)
+	return wanted[filepath.ToSlash(filepath.Clean(uri))]
 }
 
 func typecheckErrors(runEntry map[string]any) (int, string) {

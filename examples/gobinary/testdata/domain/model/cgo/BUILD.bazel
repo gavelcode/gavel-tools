@@ -1,0 +1,12 @@
+load("@rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "cgo",
+    srcs = [
+        "answer.c",
+        "answer.h",
+        "main.go",
+    ],
+    cgo = True,
+    visibility = ["//examples/gobinary:__pkg__"],
+)

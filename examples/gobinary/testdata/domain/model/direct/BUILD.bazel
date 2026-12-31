@@ -1,0 +1,8 @@
+load("@rules_go//go:def.bzl", "go_binary")
+
+go_binary(
+    name = "direct",
+    srcs = ["main.go"],
+    visibility = ["//examples/gobinary:__pkg__"],
+    deps = ["//examples/gobinary/testdata/infra/store"],
+)

@@ -117,7 +117,7 @@ gate_selflint() {
       fail "  ${count} finding(s): ${report#"${REPO_ROOT}"/}"
       total=$((total + count))
     fi
-  done < <(find -L "${REPO_ROOT}/bazel-out" -name '*.golangci.sarif' 2>/dev/null)
+  done < <(find -L "${REPO_ROOT}/bazel-out" -name '*.golangci.sarif' -not -path '*/examples/gobinary/testdata/*' 2>/dev/null)
   if [ "${total}" -gt 0 ]; then
     fail "self-lint: ${total} finding(s)"
     record "self-lint"

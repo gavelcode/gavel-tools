@@ -30,6 +30,7 @@ const (
 	recursiveSuffix       = "/..."
 	testSuffix            = "_test.go"
 	testMainFile          = "testmain.go"
+	coverageShimSuffix    = "_coverage_shim.go"
 	sdkTagsTemplate       = `{{join context.ReleaseTags ","}}` + "\n" + `{{join context.ToolTags ","}}`
 	sdkProbePackage       = "unsafe"
 	tagSeparator          = ","
@@ -284,7 +285,7 @@ func selectedFiles(flatPackage *FlatPackage) []string {
 func dropGenerated(files []string) []string {
 	keptFiles := make([]string, 0, len(files))
 	for _, f := range files {
-		if filepath.Base(f) != testMainFile {
+		if filepath.Base(f) != testMainFile && !strings.HasSuffix(f, coverageShimSuffix) {
 			keptFiles = append(keptFiles, f)
 		}
 	}

@@ -17,7 +17,7 @@ load(
     _safe_output_name = "safe_output_name",
     _submission_output_groups = "submission_output_groups",
 )
-load("@rules_go//go:def.bzl", "GoLibrary")
+load("@rules_go//go:def.bzl", "GoArchive", "GoLibrary")
 load("@rules_go//go/private:providers.bzl", "GoStdLib")
 load(
     "@rules_go//go/tools/gopackagesdriver:aspect.bzl",
@@ -32,8 +32,18 @@ def _collect_srcs(ctx):
             srcs.extend(src.files.to_list())
     return [src for src in srcs if src.extension == "go"]
 
+def _is_go_main_package(target, ctx):
+    return GoLibrary not in target and GoArchive in target and ctx.rule.kind != "go_test"
+
+def _is_cross_compiled(target, go_sdk):
+    mode = target[GoArchive].source.mode
+    return mode.goos != go_sdk.goos or mode.goarch != go_sdk.goarch
+
+def _is_go_source_target(target, ctx):
+    return GoLibrary in target or _is_go_main_package(target, ctx)
+
 def _is_go_lint_target(target, ctx):
-    if GoLibrary in target:
+    if _is_go_source_target(target, ctx):
         return True
     if ctx.rule.kind == "go_test":
         return True
@@ -58,6 +68,8 @@ def _go_golangci_lint_aspect_impl(target, ctx):
 
     is_test = ctx.rule.kind == "go_test"
     go_sdk = ctx.toolchains["@rules_go//go:toolchain"].sdk
+    if _is_go_main_package(target, ctx) and _is_cross_compiled(target, go_sdk):
+        return [_empty_output_groups(transitive)]
 
     pkg_json_files = pkg_info.pkg_json_files.to_list()
     manifest_paths = [f.path for f in pkg_json_files]
@@ -87,6 +99,8 @@ def _go_golangci_lint_aspect_impl(target, ctx):
     args.add("--stdlib-pkg-dir", stdlib_pkg_dir)
     args.add("--package", ctx.label.package)
     args.add("--out", output)
+    if _is_go_main_package(target, ctx):
+        args.add_all(srcs, format_each = "--only-file=%s")
     if not is_test:
         args.add("--skip-tests")
 
@@ -159,9 +173,14 @@ go_golangci_lint_submission_aspect = aspect(
     },
 )
 
-def _go_module_prefix(target, ctx):
-    importpath = getattr(target[GoLibrary], "importpath", "")
-    package = ctx.label.package
+def _go_importpath(target):
+    if GoLibrary in target:
+        return getattr(target[GoLibrary], "importpath", "")
+    if target[GoArchive].data.pathtype == "inferred":
+        return ""
+    return target[GoArchive].data.importpath
+
+def _module_prefix_of(importpath, package):
     if not importpath:
         return ""
     if not package:
@@ -171,9 +190,21 @@ def _go_module_prefix(target, ctx):
         return importpath[:-len(suffix)]
     return ""
 
+def _go_module_prefix(target, ctx):
+    prefix = _module_prefix_of(_go_importpath(target), ctx.label.package)
+    if prefix or GoLibrary in target:
+        return prefix
+    for attr in ["embed", "deps"]:
+        for dep in getattr(ctx.rule.attr, attr, []):
+            if GoLibrary in dep and not dep.label.workspace_name:
+                prefix = _module_prefix_of(getattr(dep[GoLibrary], "importpath", ""), dep.label.package)
+                if prefix:
+                    return prefix
+    return ""
+
 def _go_archtest_aspect_impl(target, ctx):
     transitive = _collect_dep_submissions(ctx)
-    if GoLibrary not in target:
+    if not _is_go_source_target(target, ctx):
         return [_empty_output_groups(transitive)]
     if ctx.label.workspace_name:
         return [_empty_output_groups(transitive)]
@@ -218,7 +249,7 @@ go_archtest_submission_aspect = aspect(
 
 def _go_dddcheck_aspect_impl(target, ctx):
     transitive = _collect_dep_submissions(ctx)
-    if GoLibrary not in target:
+    if not _is_go_source_target(target, ctx):
         return [_empty_output_groups(transitive)]
     if ctx.label.workspace_name:
         return [_empty_output_groups(transitive)]
