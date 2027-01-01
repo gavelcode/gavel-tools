@@ -2,11 +2,16 @@ load("@rules_go//go:def.bzl", "go_library", "go_test")
 
 go_library(
     name = "wrapper",
-    srcs = ["main.go"],
+    srcs = [
+        "analyze.go",
+        "flags.go",
+        "main.go",
+    ],
     importpath = "github.com/gavelcode/gavel-tools/lint/lang/rust/archtest/wrapper",
     visibility = ["//lint/cmd/gavel-lint:__pkg__"],
     deps = [
         "//lint/archtest",
+        "//lint/lang/rust/resolve",
         "//lint/sarif",
     ],
 )
@@ -16,10 +21,11 @@ go_test(
     srcs = [
         "layerdeps_test.go",
         "main_test.go",
+        "reporting_test.go",
     ],
     embed = [":wrapper"],
     deps = [
-        "//lint/archtest",
+        "//lint/lang/rust/resolve",
         "@com_github_stretchr_testify//assert",
         "@com_github_stretchr_testify//require",
     ],

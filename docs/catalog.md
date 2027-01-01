@@ -78,6 +78,16 @@ apparent `@rules_rust` is not visible from a consumer's root module unless it
 `use_repo()`s the rules_rs extension itself, whereas the canonical name resolves in
 every consumer.
 
+### Rust
+
+The Rust archtest reads every `.rs` file of a crate as tokens, not lines, and follows
+`use` trees, `mod` declarations and `#[path]` attributes, `extern crate`, globs,
+aliases, `$crate`, `crate::`/`self::`/`super::` paths, and plain paths written in
+code (`infra::db::connect()`). Crate roots and dependency names are those of the
+rules: `crate_root`, `aliases`, proc-macro and build-script dependencies, and
+`rust_library_group`. Its limits: macros are not expanded, re-exports (`pub use`) are
+not followed, and paths inside strings (e.g. serde's `with = "…"`) are not read.
+
 > [!NOTE]
 > The catalog can't drift from the aspects it names: `catalog_test`
 > (`//lint:lint_test`) fails if any listed `aspect` is missing from

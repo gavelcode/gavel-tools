@@ -59,26 +59,28 @@ def submission_output_groups(output, transitive):
         gavel_submissions = submissions,
     )
 
+_SUBMISSION_ATTRIBUTES = ["deps", "embed", "script"]
+
 def collect_dep_submissions(ctx):
     """Propagates findings up the dependency graph.
 
     Re-exposing the submissions of deps (and embed, which is how a go_test pulls
-    in its library) is what lets collection at one top-level target return the
-    entire transitive closure instead of a single package.
+    in its library, and script, which is how a Rust crate reaches its build
+    script) is what lets collection at one top-level target return the entire
+    transitive closure instead of a single package.
 
     Args:
-        ctx: the aspect context whose rule deps/embed are scanned.
+        ctx: the aspect context whose rule deps/embed/script are scanned.
 
     Returns:
         A list of the gavel_submissions depsets exposed by dependencies.
     """
     groups = []
-    if hasattr(ctx.rule.attr, "deps"):
-        for dep in ctx.rule.attr.deps:
-            if OutputGroupInfo in dep and hasattr(dep[OutputGroupInfo], "gavel_submissions"):
-                groups.append(dep[OutputGroupInfo].gavel_submissions)
-    if hasattr(ctx.rule.attr, "embed"):
-        for dep in ctx.rule.attr.embed:
+    for name in _SUBMISSION_ATTRIBUTES:
+        value = getattr(ctx.rule.attr, name, None)
+        if not value:
+            continue
+        for dep in (value if type(value) == "list" else [value]):
             if OutputGroupInfo in dep and hasattr(dep[OutputGroupInfo], "gavel_submissions"):
                 groups.append(dep[OutputGroupInfo].gavel_submissions)
     return groups
