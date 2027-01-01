@@ -88,6 +88,12 @@ rules: `crate_root`, `aliases`, proc-macro and build-script dependencies, and
 `rust_library_group`. Its limits: macros are not expanded, re-exports (`pub use`) are
 not followed, and paths inside strings (e.g. serde's `with = "…"`) are not read.
 
+Clippy keeps the level the code asked for, although rules_rust caps everything at
+warning: `#![deny]`, `-D`/`-F` flags and the lints Clippy denies by default come out
+as errors. The defaults come from the toolchain's own `clippy-driver`. A target tagged
+`no-clippy` (or `noclippy`, `no-lint`, `nolint`) is skipped by rules_rust itself, so
+the aspect fails loudly on it; removing the tag is the way out.
+
 > [!NOTE]
 > The catalog can't drift from the aspects it names: `catalog_test`
 > (`//lint:lint_test`) fails if any listed `aspect` is missing from

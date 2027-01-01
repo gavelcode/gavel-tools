@@ -1,0 +1,21 @@
+pub mod a01_control_use;
+pub mod a02_path_in_body;
+pub mod a03_path_in_type;
+pub mod a04_super_from_file_module;
+pub mod a05_use_inside_one_line_fn;
+pub mod a06_use_after_attribute;
+pub mod a07_after_slash_star_string;
+pub mod a08_super_in_inline_module;
+pub mod a09_dollar_crate;
+pub mod a10_alias_of_root;
+pub mod a11_glob_of_root;
+pub mod a12_glob_of_super;
+pub mod a13_qualified;
+pub mod a14_path_attribute;
+pub mod a15_control_multiline;
+pub mod a17_split_path;
+pub mod n01_text_not_code;
+pub mod n02_own_child_named_like_layer;
+pub mod n03_super_stays_in_domain;
+pub mod zz { pub fn f() { crate::infrastructure::db::connect(); } }
+use crate::infrastructure::db::Db as _;

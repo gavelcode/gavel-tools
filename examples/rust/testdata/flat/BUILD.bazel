@@ -1,0 +1,13 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "flat",
+    srcs = [
+        "lib.rs",
+        "storage/mod.rs",
+        "user.rs",
+    ],
+    edition = "2021",
+    tags = ["manual"],
+    visibility = ["//examples/rust:__subpackages__"],
+)

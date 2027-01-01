@@ -1,0 +1,95 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_proc_macro", "rust_shared_library", "rust_static_library", "rust_test")
+
+package(default_visibility = ["//examples/rust:__pkg__"])
+
+rust_library(
+    name = "k1",
+    srcs = ["src/k1.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_test(
+    name = "k1_test",
+    crate = ":k1",
+    tags = ["manual"],
+)
+
+rust_library(
+    name = "k2_levels",
+    srcs = ["src/k2_levels.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_library(
+    name = "k3_flag_deny",
+    srcs = ["src/k3_flag_deny.rs"],
+    edition = "2021",
+    rustc_flags = ["-Dclippy::needless_return"],
+    tags = ["manual"],
+)
+
+rust_library(
+    name = "k4_flag_forbid",
+    srcs = ["src/k4_flag_forbid.rs"],
+    edition = "2021",
+    rustc_flags = ["-Fclippy::needless_return"],
+    tags = ["manual"],
+)
+
+rust_library(
+    name = "k5_flag_group",
+    srcs = ["src/k5_flag_group.rs"],
+    edition = "2021",
+    rustc_flags = ["-Dclippy::all"],
+    tags = ["manual"],
+)
+
+rust_binary(
+    name = "k6_binary",
+    srcs = ["src/k6_binary.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_proc_macro(
+    name = "k7_macro",
+    srcs = ["src/k7_macro.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_shared_library(
+    name = "k8_shared",
+    srcs = ["src/k8_shared.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_static_library(
+    name = "k9_static",
+    srcs = ["src/k9_static.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_test(
+    name = "it",
+    srcs = ["tests/it.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_library(
+    name = "k10_multiline",
+    srcs = ["src/k10_multiline.rs"],
+    edition = "2021",
+    tags = ["manual"],
+)
+
+rust_test(
+    name = "k10_multiline_test",
+    crate = ":k10_multiline",
+    tags = ["manual"],
+)

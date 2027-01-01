@@ -39,6 +39,17 @@ http_file(
     urls = ["https://repo1.maven.org/maven2/org/projectlombok/lombok/1.18.42/lombok-1.18.42.jar"],
 )
 
+bazel_dep(name = "rules_rust", version = "0.70.0", dev_dependency = True)
+
+rust = use_extension("@rules_rust//rust:extensions.bzl", "rust", dev_dependency = True)
+rust.toolchain(edition = "2021")
+use_repo(rust, "rust_toolchains")
+
+register_toolchains(
+    "@rust_toolchains//:all",
+    dev_dependency = True,
+)
+
 bazel_dep(name = "gavel_tools_go", version = "0.14.0", dev_dependency = True)
 bazel_dep(name = "gavel_tools_java", version = "0.14.0", dev_dependency = True)
 bazel_dep(name = "gavel_tools_python", version = "0.14.0", dev_dependency = True)
