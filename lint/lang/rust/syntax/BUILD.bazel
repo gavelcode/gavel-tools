@@ -1,0 +1,21 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "syntax",
+    srcs = [
+        "lexer.go",
+        "literal.go",
+        "token.go",
+    ],
+    importpath = "github.com/gavelcode/gavel-tools/lint/lang/rust/syntax",
+    visibility = ["//visibility:public"],
+)
+
+go_test(
+    name = "syntax_test",
+    srcs = ["lexer_test.go"],
+    deps = [
+        ":syntax",
+        "@com_github_stretchr_testify//assert",
+    ],
+)

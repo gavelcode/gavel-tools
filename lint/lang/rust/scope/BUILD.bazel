@@ -1,0 +1,25 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "scope",
+    srcs = [
+        "decl.go",
+        "parse.go",
+        "path.go",
+        "scope.go",
+        "use.go",
+    ],
+    importpath = "github.com/gavelcode/gavel-tools/lint/lang/rust/scope",
+    visibility = ["//visibility:public"],
+    deps = ["//lint/lang/rust/syntax"],
+)
+
+go_test(
+    name = "scope_test",
+    srcs = ["parse_test.go"],
+    deps = [
+        ":scope",
+        "//lint/lang/rust/syntax",
+        "@com_github_stretchr_testify//assert",
+    ],
+)

@@ -17,56 +17,65 @@ load(
     _safe_output_name = "safe_output_name",
     _submission_output_groups = "submission_output_groups",
 )
-
-def _collect_rust_srcs(ctx):
-    srcs = []
-    if hasattr(ctx.rule.attr, "srcs"):
-        for src in ctx.rule.attr.srcs:
-            srcs.extend(src.files.to_list())
-    return [src for src in srcs if src.extension == "rs"]
+load(":rust_crate.bzl", "rust_crate_name", "rust_crate_root", "rust_sources")
 
 GavelRustCrateInfo = provider(
-    doc = "Crate name and Bazel package of a Rust target, as seen by the archtest aspect.",
+    doc = "The crates a Rust target makes available to the targets that depend on it.",
     fields = {
-        "crate_name": "Rust crate name as written in `use` paths; empty for external-repo targets.",
-        "package": "Workspace-relative Bazel package of the target.",
+        "crates": "List of structs (name, directory, label): the crate name written in `use` paths, the directory of its root file and the label of the target it belongs to, which is what `aliases` is keyed by. Several for a rust_library_group, none for targets outside this repository.",
     },
 )
 
-def _crate_name(ctx):
-    """The name `use` paths refer to: the explicit crate_name, else the target name.
+def _own_crates(ctx, root):
+    if not root:
+        return []
+    return [struct(name = rust_crate_name(ctx), directory = root.dirname, label = ctx.label)]
 
-    Mirrors rules_rust's defaulting without reading its CrateInfo, so the aspect
-    works with rules_rs and any other rules_rust redistribution.
-    """
-    explicit = getattr(ctx.rule.attr, "crate_name", "")
-    if explicit:
-        return explicit
-    return ctx.label.name.replace("-", "_")
+def _forwarded_crates(ctx):
+    crates = []
+    for dep in getattr(ctx.rule.attr, "deps", []):
+        if GavelRustCrateInfo in dep:
+            crates.extend(dep[GavelRustCrateInfo].crates)
+    return crates
+
+def _aliases(ctx):
+    aliases = getattr(ctx.rule.attr, "aliases", {})
+    return {dep.label: alias for dep, alias in aliases.items()}
 
 def _dep_crate_flags(ctx):
-    """Builds repeated `--crate name=package` flags for the direct dependencies."""
+    """Builds repeated `--crate name=directory` flags for the direct dependencies.
+
+    A crate renamed through `aliases` is known by its alias alone, and the alias
+    is looked up by the label of the crate itself, also when it arrives through a
+    rust_library_group (which is never renamed as such).
+    """
     flags = []
     seen = {}
+    aliases = _aliases(ctx)
     for attr_name in ["deps", "proc_macro_deps"]:
         for dep in getattr(ctx.rule.attr, attr_name, []):
             if GavelRustCrateInfo not in dep:
                 continue
-            info = dep[GavelRustCrateInfo]
-            if not info.crate_name or info.crate_name in seen:
-                continue
-            seen[info.crate_name] = True
-            flags.extend(["--crate", "%s=%s" % (info.crate_name, info.package)])
+            for crate in dep[GavelRustCrateInfo].crates:
+                name = aliases.get(crate.label, crate.name)
+                if name in seen:
+                    continue
+                seen[name] = True
+                flags.extend(["--crate", "%s=%s" % (name, crate.directory)])
     return flags
 
 def _rust_archtest_aspect_impl(_target, ctx):
     transitive = _collect_dep_submissions(ctx)
     if ctx.label.workspace_name:
-        return [_empty_output_groups(transitive), GavelRustCrateInfo(crate_name = "", package = "")]
+        return [_empty_output_groups(transitive), GavelRustCrateInfo(crates = [])]
 
-    crate_info = GavelRustCrateInfo(crate_name = _crate_name(ctx), package = ctx.label.package)
+    if not hasattr(ctx.rule.attr, "srcs"):
+        return [_empty_output_groups(transitive), GavelRustCrateInfo(crates = _forwarded_crates(ctx))]
 
-    srcs = _collect_rust_srcs(ctx)
+    root = rust_crate_root(ctx)
+    crate_info = GavelRustCrateInfo(crates = _own_crates(ctx, root))
+
+    srcs = rust_sources(ctx)
     if not srcs:
         return [_empty_output_groups(transitive), crate_info]
 
@@ -83,7 +92,7 @@ def _rust_archtest_aspect_impl(_target, ctx):
             output.path,
             "--package",
             ctx.label.package,
-        ] + _dep_crate_flags(ctx) + [src.path for src in srcs],
+        ] + (["--root", root.path] if root else []) + _dep_crate_flags(ctx) + [src.path for src in srcs],
         mnemonic = "GavelRustArchTest",
         progress_message = "Checking Rust architecture for %s" % ctx.label,
     )
@@ -97,6 +106,7 @@ rust_archtest_submission_aspect = aspect(
     attr_aspects = [
         "deps",
         "proc_macro_deps",
+        "script",
     ],
     attrs = {
         "_lint_config": attr.label(default = Label("@@//:gavel_lint_config")),

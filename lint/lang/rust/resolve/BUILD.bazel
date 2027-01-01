@@ -1,0 +1,27 @@
+load("@rules_go//go:def.bzl", "go_library", "go_test")
+
+go_library(
+    name = "resolve",
+    srcs = [
+        "crate.go",
+        "entity.go",
+        "lookup.go",
+        "module.go",
+        "references.go",
+    ],
+    importpath = "github.com/gavelcode/gavel-tools/lint/lang/rust/resolve",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//lint/lang/rust/scope",
+        "//lint/lang/rust/syntax",
+    ],
+)
+
+go_test(
+    name = "resolve_test",
+    srcs = ["resolve_test.go"],
+    deps = [
+        ":resolve",
+        "@com_github_stretchr_testify//assert",
+    ],
+)

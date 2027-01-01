@@ -26,7 +26,7 @@ func runInProject(t *testing.T, detectCycles string) map[string]any {
 	t.Cleanup(func() { _ = os.Chdir(orig) })
 	out := filepath.Join(dir, "out.sarif")
 
-	code := wrapper.Main([]string{"--config", "arch.yml", "--out", out, "--package", "core/app", "--crate", "infra_crate=core/infra", source})
+	code := wrapper.Main([]string{"--config", "arch.yml", "--out", out, "--package", "core/app", "--crate", "infra_crate=core/infra/src", source})
 
 	require.Equal(t, 0, code)
 	data, err := os.ReadFile(out)
