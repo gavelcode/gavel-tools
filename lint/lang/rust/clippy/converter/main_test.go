@@ -64,3 +64,19 @@ func TestMain_RootFileReceivesWholeCrateLints(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"uri": "pkg/src/lib.rs"`)
 }
+
+func TestMain_TruncatedDiagnosticsAreReportedAsAnIncompleteRun(t *testing.T) {
+	dir := t.TempDir()
+	in := filepath.Join(dir, "d.json")
+	out := filepath.Join(dir, "o.sarif")
+	require.NoError(t, os.WriteFile(in, []byte("{\"message\": \"not a message\""), 0o644))
+
+	code := Main([]string{"--in", in, "--out", out})
+
+	assert.Equal(t, 0, code)
+	report, err := os.ReadFile(out)
+	require.NoError(t, err)
+	assert.Contains(t, string(report), `"level": "warning"`)
+	assert.Contains(t, string(report), "1 line(s) of Clippy output start as JSON but could not be read; results are incomplete. First: line 1")
+	assert.Contains(t, string(report), `"results": []`)
+}

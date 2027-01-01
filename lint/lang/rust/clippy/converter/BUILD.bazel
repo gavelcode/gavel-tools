@@ -4,18 +4,26 @@ go_library(
     name = "converter",
     srcs = [
         "converter.go",
+        "levels.go",
         "main.go",
+        "options.go",
+        "restore.go",
     ],
     importpath = "github.com/gavelcode/gavel-tools/lint/lang/rust/clippy/converter",
     visibility = ["//visibility:public"],
-    deps = ["//lint/sarif"],
+    deps = [
+        "//lint/lang/rust/syntax",
+        "//lint/sarif",
+    ],
 )
 
 go_test(
     name = "converter_test",
     srcs = [
         "converter_test.go",
+        "levels_test.go",
         "main_test.go",
+        "source_levels_test.go",
     ],
     embed = [":converter"],
     deps = [

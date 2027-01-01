@@ -11,8 +11,13 @@ import (
 	"github.com/gavelcode/gavel-tools/lint/sarif"
 )
 
-func Convert(input []byte, rootFile string) ([]byte, error) {
-	parsed := parseDiagnostics(input, rootFile)
+func Convert(input []byte, rootFile string, options ...Option) ([]byte, error) {
+	var chosen settings
+	for _, option := range options {
+		option(&chosen)
+	}
+	parsed := parseDiagnostics(input, rootFile, newRestorer(chosen.defaults))
+	parsed.notes = chosen.notes
 	report := toSARIF(parsed.diagnostics, parsed.invocation())
 	return json.MarshalIndent(report, "", "  ")
 }
@@ -29,11 +34,12 @@ type diagnostic struct {
 }
 
 type rustcMessage struct {
-	MessageType string      `json:"$message_type"`
-	Message     string      `json:"message"`
-	Code        *rustcCode  `json:"code"`
-	Level       string      `json:"level"`
-	Spans       []rustcSpan `json:"spans"`
+	MessageType string         `json:"$message_type"`
+	Message     string         `json:"message"`
+	Code        *rustcCode     `json:"code"`
+	Level       string         `json:"level"`
+	Spans       []rustcSpan    `json:"spans"`
+	Children    []rustcMessage `json:"children"`
 }
 
 type rustcCode struct {
@@ -41,12 +47,18 @@ type rustcCode struct {
 }
 
 type rustcSpan struct {
-	FileName    string `json:"file_name"`
-	LineStart   int    `json:"line_start"`
-	LineEnd     int    `json:"line_end"`
-	ColumnStart int    `json:"column_start"`
-	ColumnEnd   int    `json:"column_end"`
-	IsPrimary   bool   `json:"is_primary"`
+	FileName    string            `json:"file_name"`
+	LineStart   int               `json:"line_start"`
+	LineEnd     int               `json:"line_end"`
+	ColumnStart int               `json:"column_start"`
+	ColumnEnd   int               `json:"column_end"`
+	IsPrimary   bool              `json:"is_primary"`
+	Text        []rustcSourceText `json:"text"`
+}
+
+type rustcSourceText struct {
+	Text           string `json:"text"`
+	HighlightStart int    `json:"highlight_start"`
 }
 
 type parsed struct {
@@ -55,6 +67,8 @@ type parsed struct {
 	firstUnreadable int
 	compilerErrors  int
 	firstCompiler   string
+	restorer        *restorer
+	notes           []string
 }
 
 func (p parsed) invocation() sarif.Invocation {
@@ -69,14 +83,16 @@ func (p parsed) invocation() sarif.Invocation {
 			"the compiler reported %d error(s), so the crate was not fully analysed; results are incomplete. First: %s",
 			p.compilerErrors, p.firstCompiler))
 	}
+	notes = append(notes, p.restorer.notes()...)
+	notes = append(notes, p.notes...)
 	if len(notes) == 0 {
 		return sarif.Successful()
 	}
 	return sarif.Degraded(notes...)
 }
 
-func parseDiagnostics(data []byte, rootFile string) parsed {
-	var result parsed
+func parseDiagnostics(data []byte, rootFile string, levels *restorer) parsed {
+	result := parsed{restorer: levels}
 	reader := bufio.NewReader(bytes.NewReader(data))
 	for lineNumber := 1; ; lineNumber++ {
 		rawLine, readErr := reader.ReadBytes('\n')
@@ -103,6 +119,7 @@ func (p *parsed) add(inputLine []byte, lineNumber int, rootFile string) {
 		p.compilerErrors++
 	}
 	if entry, found := lintDiagnostic(parsedMessage, sourceSpan, rootFile); found {
+		entry.Level = p.restorer.level(parsedMessage, entry.RuleID, entry.Level)
 		p.diagnostics = append(p.diagnostics, entry)
 	}
 }

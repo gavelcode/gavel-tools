@@ -1,0 +1,19 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+rust_library(
+    name = "store",
+    srcs = [
+        "src/db.rs",
+        "src/lib.rs",
+    ],
+    edition = "2021",
+    tags = ["manual"],
+    visibility = ["//examples/rust:__subpackages__"],
+)
+
+alias(
+    name = "viaalias",
+    actual = ":store",
+    tags = ["manual"],
+    visibility = ["//examples/rust:__subpackages__"],
+)

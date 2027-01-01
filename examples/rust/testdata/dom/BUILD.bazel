@@ -1,0 +1,116 @@
+load("@rules_rust//cargo:defs.bzl", "cargo_build_script")
+load("@rules_rust//rust:defs.bzl", "rust_binary", "rust_library", "rust_library_group")
+
+package(default_visibility = ["//examples/rust:__pkg__"])
+
+rust_library(
+    name = "b1_control",
+    srcs = ["src/b1.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b2_alias",
+    srcs = ["src/b2.rs"],
+    aliases = {"//examples/rust/testdata/infra/store": "storage"},
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b3_path_only",
+    srcs = ["src/b3.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b4_extern_crate",
+    srcs = ["src/b4.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b5_no_src_dir",
+    srcs = ["src/b5.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/flat"],
+)
+
+rust_library(
+    name = "b6_alias_target",
+    srcs = ["src/b6.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store:viaalias"],
+)
+
+rust_binary(
+    name = "b7_binary",
+    srcs = ["src/b7.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b8_allowed",
+    srcs = ["src/b8.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/flat"],
+)
+
+rust_library_group(
+    name = "group",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b9_group",
+    srcs = ["src/b9.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = [":group"],
+)
+
+rust_library(
+    name = "b10_proc_macro",
+    srcs = ["src/b10.rs"],
+    edition = "2021",
+    proc_macro_deps = ["//examples/rust/testdata/infra/macros:thing_macros"],
+    tags = ["manual"],
+)
+
+cargo_build_script(
+    name = "b11_build",
+    srcs = ["build.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = ["//examples/rust/testdata/infra/store"],
+)
+
+rust_library(
+    name = "b11_script",
+    srcs = ["src/b11.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    deps = [":b11_build"],
+)
+
+rust_library(
+    name = "b12_alias_in_group",
+    srcs = ["src/b12.rs"],
+    aliases = {"//examples/rust/testdata/infra/store": "storage"},
+    edition = "2021",
+    tags = ["manual"],
+    deps = [":group"],
+)

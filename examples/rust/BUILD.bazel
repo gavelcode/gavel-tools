@@ -1,0 +1,49 @@
+# gazelle:exclude testdata
+load("@rules_go//go:def.bzl", "go_test")
+load(":report.bzl", "rust_report")
+
+rust_report(
+    name = "report",
+    testonly = True,
+    targets = [
+        "//examples/rust/testdata/app",
+        "//examples/rust/testdata/clip:it",
+        "//examples/rust/testdata/clip:k1",
+        "//examples/rust/testdata/clip:k1_test",
+        "//examples/rust/testdata/clip:k10_multiline",
+        "//examples/rust/testdata/clip:k10_multiline_test",
+        "//examples/rust/testdata/clip:k2_levels",
+        "//examples/rust/testdata/clip:k3_flag_deny",
+        "//examples/rust/testdata/clip:k4_flag_forbid",
+        "//examples/rust/testdata/clip:k5_flag_group",
+        "//examples/rust/testdata/clip:k6_binary",
+        "//examples/rust/testdata/clip:k7_macro",
+        "//examples/rust/testdata/clip:k8_shared",
+        "//examples/rust/testdata/clip:k9_static",
+        "//examples/rust/testdata/dom:b10_proc_macro",
+        "//examples/rust/testdata/dom:b12_alias_in_group",
+        "//examples/rust/testdata/infra/macros:thing_macros",
+        "//examples/rust/testdata/dom:b11_script",
+        "//examples/rust/testdata/dom:b1_control",
+        "//examples/rust/testdata/dom:b2_alias",
+        "//examples/rust/testdata/dom:b3_path_only",
+        "//examples/rust/testdata/dom:b4_extern_crate",
+        "//examples/rust/testdata/dom:b5_no_src_dir",
+        "//examples/rust/testdata/dom:b6_alias_target",
+        "//examples/rust/testdata/dom:b7_binary",
+        "//examples/rust/testdata/dom:b8_allowed",
+        "//examples/rust/testdata/dom:b9_group",
+        "//examples/rust/testdata/tagged:skipped",
+    ],
+)
+
+go_test(
+    name = "rust_test",
+    srcs = ["rust_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

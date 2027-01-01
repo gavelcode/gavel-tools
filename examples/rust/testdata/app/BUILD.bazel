@@ -1,0 +1,10 @@
+load("@rules_rust//rust:defs.bzl", "rust_library")
+
+package(default_visibility = ["//examples/rust:__pkg__"])
+
+rust_library(
+    name = "app",
+    srcs = glob(["src/**/*.rs"]),
+    edition = "2021",
+    tags = ["manual"],
+)

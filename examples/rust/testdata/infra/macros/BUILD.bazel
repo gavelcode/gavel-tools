@@ -1,0 +1,9 @@
+load("@rules_rust//rust:defs.bzl", "rust_proc_macro")
+
+rust_proc_macro(
+    name = "thing_macros",
+    srcs = ["src/lib.rs"],
+    edition = "2021",
+    tags = ["manual"],
+    visibility = ["//examples/rust:__subpackages__"],
+)

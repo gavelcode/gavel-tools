@@ -1,10 +1,15 @@
 layers:
   gobinary_domain: ["examples/gobinary/testdata/domain/..."]
   gobinary_infra: ["examples/gobinary/testdata/infra/..."]
+  rust_domain: ["examples/rust/testdata/app/src/domain/...", "examples/rust/testdata/dom/..."]
+  rust_infra: ["examples/rust/testdata/app/src/infrastructure/...", "examples/rust/testdata/infra/...", "examples/rust/testdata/flat/storage/..."]
 rules:
   - name: gobinary-domain-not-infra
     source: gobinary_domain
     deny: [gobinary_infra]
+  - name: rust-domain-not-infra
+    source: rust_domain
+    deny: [rust_infra]
 ddd:
   domain:
     - "examples/dddcheck/testdata/domain/..."

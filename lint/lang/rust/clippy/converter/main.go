@@ -11,12 +11,13 @@ const (
 	filePermission     = 0o644
 )
 
-func Main(args []string) int {
+func Main(arguments []string) int {
 	fs := flag.NewFlagSet("clippy-convert", flag.ContinueOnError)
 	inputPath := fs.String("in", "", "Input file (rustc JSON diagnostics)")
 	outputPath := fs.String("out", "", "Output file (SARIF)")
 	rootFile := fs.String("root", "", "Root source file of the crate, where lints about the whole crate are reported")
-	if err := fs.Parse(args); err != nil {
+	driver := fs.String("clippy-driver", "", "Path of the toolchain's clippy-driver, asked for the default level of every lint")
+	if err := fs.Parse(arguments); err != nil {
 		return exitCodeUsageError
 	}
 
@@ -31,7 +32,7 @@ func Main(args []string) int {
 		return 1
 	}
 
-	sarif, err := Convert(inputData, *rootFile)
+	sarif, err := Convert(inputData, *rootFile, levelOptions(*driver)...)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "convert: %v\n", err)
 		return 1
@@ -42,4 +43,17 @@ func Main(args []string) int {
 		return 1
 	}
 	return 0
+}
+
+func levelOptions(driver string) []Option {
+	if driver == "" {
+		return nil
+	}
+	levels, err := LoadLevels(driver)
+	if err != nil {
+		return []Option{WithNotes(fmt.Sprintf(
+			"could not read the default levels of the lints from %s (%v); lints Clippy denies by default are reported as warnings",
+			driver, err))}
+	}
+	return []Option{WithDefaultLevels(levels)}
 }
