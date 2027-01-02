@@ -1,0 +1,5 @@
+load(":defs.bzl", "shell_shellcheck_submission_aspect")
+
+exports_files(["defs.bzl"])
+
+exports_files(["BUILD.bazel"])

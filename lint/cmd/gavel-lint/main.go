@@ -24,6 +24,7 @@ import (
 	ruff "github.com/gavelcode/gavel-tools/lint/lang/python/ruff/wrapper"
 	rustarchtest "github.com/gavelcode/gavel-tools/lint/lang/rust/archtest/wrapper"
 	clippy "github.com/gavelcode/gavel-tools/lint/lang/rust/clippy/converter"
+	shellcheck "github.com/gavelcode/gavel-tools/lint/lang/shell/shellcheck/wrapper"
 	tsarchtest "github.com/gavelcode/gavel-tools/lint/lang/typescript/archtest/wrapper"
 	eslint "github.com/gavelcode/gavel-tools/lint/lang/typescript/eslint/wrapper"
 	nocomments "github.com/gavelcode/gavel-tools/lint/nocomments/wrapper"
@@ -50,6 +51,7 @@ var tools = map[string]func([]string) int{
 	"python-archtest":     pyarchtest.Main,
 	"ruff":                ruff.Main,
 	"rust-archtest":       rustarchtest.Main,
+	"shellcheck":          shellcheck.Main,
 	"spotbugs":            spotbugs.Main,
 	"typescript-archtest": tsarchtest.Main,
 	"validate-bridge":     validatebridge.Main,

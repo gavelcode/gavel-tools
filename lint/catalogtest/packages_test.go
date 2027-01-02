@@ -28,6 +28,9 @@ var consumerPackages = map[string][]string{
 	"gavel_tools_rust": {
 		"", "lint/aspects",
 	},
+	"gavel_tools_shell": {
+		"", "lint/aspects", "lint/lang/shell/shellcheck",
+	},
 	"gavel_tools_rust_rs": {
 		"", "lint", "lint/aspects",
 	},
@@ -120,6 +123,6 @@ func TestConsumerFacingPackages_ListNamesEveryModule(t *testing.T) {
 	sort.Strings(modules)
 	assert.Equal(t, []string{
 		"gavel_tools", "gavel_tools_go", "gavel_tools_java", "gavel_tools_python",
-		"gavel_tools_rust", "gavel_tools_rust_rs", "gavel_tools_typescript", "gavel_tools_web",
+		"gavel_tools_rust", "gavel_tools_rust_rs", "gavel_tools_shell", "gavel_tools_typescript", "gavel_tools_web",
 	}, modules)
 }

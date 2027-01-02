@@ -1,0 +1,102 @@
+# gazelle:exclude testdata
+load("@rules_go//go:def.bzl", "go_test")
+load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("@rules_shell//shell:sh_library.bzl", "sh_library")
+load(":report.bzl", "keyed_data", "shellcheck_report", "single_label", "unset_and_string")
+
+filegroup(
+    name = "clean_and_findings",
+    srcs = [
+        "testdata/clean/clean.sh",
+        "testdata/clean/findings.sh",
+    ],
+)
+
+filegroup(
+    name = "sourcing",
+    srcs = [
+        "testdata/sourcing/lib.sh",
+        "testdata/sourcing/main.sh",
+    ],
+)
+
+sh_library(
+    name = "lib",
+    srcs = ["testdata/dep/lib.sh"],
+)
+
+sh_binary(
+    name = "app",
+    srcs = ["testdata/dep/app.sh"],
+    deps = [":lib"],
+)
+
+sh_binary(
+    name = "runner",
+    srcs = ["testdata/data/run"],
+    data = ["testdata/data/helper.sh"],
+)
+
+filegroup(
+    name = "syntax_error",
+    srcs = ["testdata/broken.sh"],
+)
+
+filegroup(
+    name = "zsh",
+    srcs = ["testdata/zsh.sh"],
+)
+
+filegroup(
+    name = "host",
+    srcs = ["testdata/host.sh"],
+)
+
+filegroup(
+    name = "no_shell",
+    srcs = ["testdata/noshell/README"],
+)
+
+single_label(
+    name = "single_label",
+    srcs = "testdata/shapes/single.sh",
+    deps = "testdata/shapes/ctx.sh",
+)
+
+unset_and_string(
+    name = "unset_and_string",
+)
+
+keyed_data(
+    name = "keyed_data",
+    data = {"testdata/shapes/keyed.sh": "unused"},
+)
+
+shellcheck_report(
+    name = "report",
+    deps = [
+        ":app",
+        ":clean_and_findings",
+        ":host",
+        ":keyed_data",
+        ":no_shell",
+        ":runner",
+        ":single_label",
+        ":sourcing",
+        ":syntax_error",
+        ":unset_and_string",
+        ":zsh",
+    ],
+)
+
+go_test(
+    name = "shellcheck_test",
+    srcs = ["shellcheck_test.go"],
+    args = ["$(rootpaths :report)"],
+    data = [":report"],
+    deps = [
+        "//lint/sarif",
+        "@com_github_stretchr_testify//assert",
+        "@com_github_stretchr_testify//require",
+    ],
+)

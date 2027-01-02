@@ -12,6 +12,7 @@ go_test(
         "//:.bcr/modules/python/presubmit.yml",
         "//:.bcr/modules/rust/presubmit.yml",
         "//:.bcr/modules/rust_rs/presubmit.yml",
+        "//:.bcr/modules/shell/presubmit.yml",
         "//:.bcr/modules/typescript/presubmit.yml",
         "//:.bcr/modules/web/presubmit.yml",
         "//:.bcr/presubmit.yml",
@@ -50,6 +51,11 @@ go_test(
         "@gavel_tools_rust_rs//lint:BUILD.bazel",  # keep
         "@gavel_tools_rust_rs//lint/aspects:BUILD.bazel",  # keep
         "@gavel_tools_rust_rs//lint/aspects:defs.bzl",  # keep
+        "@gavel_tools_shell//:BUILD.bazel",  # keep
+        "@gavel_tools_shell//:MODULE.bazel",  # keep
+        "@gavel_tools_shell//lint/aspects:BUILD.bazel",  # keep
+        "@gavel_tools_shell//lint/aspects:defs.bzl",  # keep
+        "@gavel_tools_shell//lint/lang/shell/shellcheck:BUILD.bazel",  # keep
         "@gavel_tools_typescript//:BUILD.bazel",  # keep
         "@gavel_tools_typescript//:MODULE.bazel",  # keep
         "@gavel_tools_typescript//lint/aspects:BUILD.bazel",  # keep

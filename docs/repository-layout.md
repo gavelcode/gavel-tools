@@ -29,6 +29,7 @@ gavel-tools/
 │   ├── go/          gavel_tools_go          rules_go          golangci-lint
 │   ├── java/        gavel_tools_java        rules_java        PMD, CPD, SpotBugs, Error Prone
 │   ├── python/      gavel_tools_python      rules_python      Ruff, Bandit
+│   ├── shell/       gavel_tools_shell       (no ruleset)      ShellCheck
 │   ├── typescript/  gavel_tools_typescript  aspect_rules_js   ESLint (gavel-owned npm lock)
 │   ├── rust/        gavel_tools_rust        rules_rust        Clippy via rules_rust
 │   ├── rust_rs/     gavel_tools_rust_rs     rules_rs          Clippy via rules_rs
@@ -39,7 +40,10 @@ gavel-tools/
 Each language module has the same shape (`MODULE.bazel`, `lint/aspects/{defs.bzl,<lang>.bzl}`,
 `lint/lang/<lang>/<tool>/repositories.bzl` for its binaries) and depends on the core
 plus only its own ruleset, at the minimum version it needs (the consumer's own
-version wins, and no toolchain is ever registered). The exact dependencies are in
+version wins, and no toolchain is ever registered). `gavel_tools_shell` has no
+ruleset at all: ShellCheck reads files, and the aspect looks at `srcs`, `data` and
+`deps` of any rule, so a consumer with `rules_shell`, `filegroup` or `genrule` is
+served alike. The exact dependencies are in
 each `modules/<lang>/MODULE.bazel`; `//lint:lint_test` enforces that the core and
 each module carry no ruleset but their own, that the aspects each `defs.bzl` exports
 match the [catalog](../lint/catalog.yaml), and that every module shares one version.
@@ -84,6 +88,6 @@ match the [catalog](../lint/catalog.yaml), and that every module shares one vers
 ## Tool-binary ownership
 
 Each language module declares its linter binary repos (`@golangci_lint`, `@pmd`, `@spotbugs`,
-`@error_prone`, `@ruff`, `@bandit`, `@gavel_eslint`) in its own `MODULE.bazel` — repos a
+`@error_prone`, `@ruff`, `@bandit`, `@shellcheck`, `@gavel_eslint`) in its own `MODULE.bazel` — repos a
 consumer declares are **not visible across the module boundary** to the aspect that references
 them. Versions live there, centrally; consumers do not manage them.
