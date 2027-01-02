@@ -40,7 +40,7 @@ Bazel 9 is required; the supported range is each module's `bazel_compatibility` 
 # MODULE.bazel — the core plus one module per language you lint. gavel-tools
 # never adds a ruleset or linter for a language you do not use.
 bazel_dep(name = "gavel_tools", version = "0.5.0")
-bazel_dep(name = "gavel_tools_go", version = "0.5.0")  # or _java, _python, _typescript, _rust, _rust_rs
+bazel_dep(name = "gavel_tools_go", version = "0.5.0")  # or _java, _python, _shell, _typescript, _rust, _rust_rs
 ```
 
 Run a lint aspect over your targets — findings land as `*.sarif` under
@@ -66,6 +66,7 @@ load("@gavel_tools_web//macros:web.bzl", "web_project")
 | Go         | `gavel_tools_go` | golangci-lint, archtest, dddcheck |
 | Java       | `gavel_tools_java` | PMD, CPD, SpotBugs, Error Prone, archtest |
 | Python     | `gavel_tools_python` | Ruff, Bandit, pycompile, archtest |
+| Shell      | `gavel_tools_shell` | ShellCheck |
 | TypeScript | `gavel_tools_typescript` | ESLint, archtest |
 | Rust       | `gavel_tools_rust` (rules_rust) or `gavel_tools_rust_rs` (rules_rs); archtest is in `gavel_tools` | Clippy, archtest |
 

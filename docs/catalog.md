@@ -142,6 +142,7 @@ filegroup(
 | File | Tool | When absent |
 |------|------|-------------|
 | `.golangci.yml` | golangci-lint | the tool's own defaults |
+| `.shellcheckrc` | ShellCheck | the tool's own defaults |
 | `pmd-ruleset.xml` | PMD (Java) | the embedded gavel ruleset: every category enabled |
 | `.gavel/architecture.yml` | archtest, dddcheck (its `ddd:` section) | no architecture constraints; no `ddd:` section means no domain declared, so no findings |
 
@@ -179,6 +180,68 @@ to be reached through. The examples in `examples/gobinary` are the reference.
   the run would only report a type-check error.
 - **Not covered:** `go_cross_binary` lists no source (the binary it points to is checked as itself),
   and golangci-lint does not check cgo packages, library or binary (`context loading failed`).
+
+### ShellCheck
+
+One aspect, `shell_shellcheck_submission_aspect` in `gavel_tools_shell`, with no shell ruleset behind
+it: it reads `srcs` and `data` of any rule kind. The examples in `examples/shellcheck` run the pinned
+binary and are the reference; the code is `lint/lang/shell/shellcheck/wrapper` and
+`modules/shell/lint/aspects/shell.bzl`. Choices the code cannot say:
+
+- **Which files a target owns.** Authored source files of the main repository, listed in `srcs` or
+  `data`, with the extension `sh`, `bash`, `dash`, `ksh` or `bats`; and files without extension in
+  the `srcs` of `sh_binary`, `sh_library` and `sh_test`. An extensionless file in a `filegroup` is not
+  taken: it cannot be told from a `README`. Generated and external shell files are never owned.
+- **Context.** ShellCheck can only follow a `source` to a file it is given, so the shell files
+  reached through `deps` (their files and default runfiles, with the extension rule above) and the
+  generated or external ones in `srcs`/`data` travel with the run. Their findings belong to the target
+  that owns them and are dropped, so nothing is reported twice. An extensionless script reached only
+  through `deps` is not context, and a `source` of it stays an SC1091 note.
+- **Isolation, and why.** ShellCheck looks for `.shellcheckrc` and, since 0.12, for `shellcheck.*` keys
+  in `.editorconfig` in every parent directory and in the home directory, and on Linux Bazel's output
+  base lives under the home directory: a run on the real tree would read whatever the machine has.
+  So the wrapper copies the files to a temporary tree at their workspace path (a generated file loses
+  its `bazel-out/<cfg>/bin/` prefix, so it sits where its neighbours source it), runs there with an
+  empty home and only `HOME` and `XDG_CONFIG_HOME` in the environment (no `SHELLCHECK_OPTS`), and
+  deletes everything afterwards. `--norc` turns off both kinds of file; with a config, `--rcfile` does
+  not, and a `.editorconfig` in the parent directories of the temporary directory would still apply,
+  so the tree holds a `.editorconfig` with `root = true`, which ends that search (verified).
+- **Never `-x`, and `external-sources` is turned off.** Without `-x` ShellCheck follows only the
+  files it is given; with it, it reads the host (`/etc/profile`, for one). A `source` to a file that
+  is not in the run is an SC1091 note, which is true: the aspect did not see it. For the same reason an
+  `external-sources=...` pair in the configuration is rewritten to `external-sources=false` in the
+  copy, after every occurrence of `external-sources=` in the file, comments and quoted text
+  included. Telling them apart takes ShellCheck's own parser, and a mistake there would open the host
+  (verified with a quoted `#` and a key glued to a quote); a rewrite too many can only close access or
+  make the rc fail. The other pairs and the line count are kept. The `.editorconfig` of the project is not
+  read either; its ShellCheck keys belong in `.shellcheckrc`.
+- **Attribute shapes.** gavel applies the aspect to every target of a project, so a rule whose `srcs`
+  or `data` is a single label, a dictionary, a string or unset must not break the build: labels are
+  read in any of those shapes and anything else is ignored.
+- **One `.shellcheckrc`, at the root.** The aspect passes the file of `//:gavel_lint_config` whose path
+  is exactly `.shellcheckrc`. There are no per-directory files, because a run has one configuration.
+  ShellCheck ignores a key it does not know (SC1107) or cannot parse (SC1134) and keeps going, which
+  hides a misspelt rule; the wrapper fails the run instead, naming `.shellcheckrc:<line>`.
+- **Scripts without a shebang** get SC2148, and that is a real finding: ShellCheck cannot tell which
+  shell's rules to apply. `shell=bash` in `.shellcheckrc` answers it for all of them, but, verified,
+  it also overrides a `#!/bin/sh` shebang, so those scripts lose the POSIX-only warnings. The per-file
+  answer is a shebang or a `# shellcheck shell=...` directive.
+- **Files ShellCheck could not analyse.** Codes 1070, 1072, 1088 and 1089 (parsing stopped) and 1071
+  (a shell it does not support, such as zsh) stay as findings, and the run is also marked degraded
+  with a count and the first one, like Ruff's syntax errors: the rest of that file was not checked.
+- **SC2034 ("appears unused") is mostly a false alarm for library scripts.** ShellCheck analyses each
+  file alone, so a variable a script defines for the scripts that source it is reported (27 of 39
+  findings on one real repository). The wrapper takes the name from the message and drops the finding
+  when another file of the run, checked or context, mentions it as a whole word other than as an
+  assignment (`NAME=`, `NAME+=`). On a `sh_library` every SC2034 is dropped, because the aspect cannot
+  see who sources the library. No other code is filtered. Doubt makes the rule quieter, never louder,
+  and it has blind sides:
+  - a mention in a comment or a string counts as a use;
+  - `NAME[0]=x` and `read NAME` count as uses, and `NAME==` counts as an assignment;
+  - declaring the same name in another file (`local NAME`, `for NAME in`) also counts as a use;
+  - a script outside this target's `srcs`, `data` and `deps` that uses the variable is not seen,
+    so the finding stays: list both files in the same target, or accept it;
+  - on a `sh_library` a variable that really is unused is not reported either.
 
 ### dddcheck: tactical-DDD rules for the domain layer
 

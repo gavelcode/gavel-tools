@@ -55,6 +55,7 @@ var moduleDefs = map[string]string{
 	"gavel_tools_go":         "../../../gavel_tools_go+*/lint/aspects/defs.bzl",
 	"gavel_tools_java":       "../../../gavel_tools_java+*/lint/aspects/defs.bzl",
 	"gavel_tools_python":     "../../../gavel_tools_python+*/lint/aspects/defs.bzl",
+	"gavel_tools_shell":      "../../../gavel_tools_shell+*/lint/aspects/defs.bzl",
 	"gavel_tools_typescript": "../../../gavel_tools_typescript+*/lint/aspects/defs.bzl",
 	"gavel_tools_rust":       "../../../gavel_tools_rust+*/lint/aspects/defs.bzl",
 	"gavel_tools_rust_rs":    "../../../gavel_tools_rust_rs+*/lint/aspects/defs.bzl",
@@ -65,6 +66,7 @@ var moduleFiles = map[string]string{
 	"gavel_tools_go":         "../../../gavel_tools_go+*/MODULE.bazel",
 	"gavel_tools_java":       "../../../gavel_tools_java+*/MODULE.bazel",
 	"gavel_tools_python":     "../../../gavel_tools_python+*/MODULE.bazel",
+	"gavel_tools_shell":      "../../../gavel_tools_shell+*/MODULE.bazel",
 	"gavel_tools_typescript": "../../../gavel_tools_typescript+*/MODULE.bazel",
 	"gavel_tools_rust":       "../../../gavel_tools_rust+*/MODULE.bazel",
 	"gavel_tools_rust_rs":    "../../../gavel_tools_rust_rs+*/MODULE.bazel",
@@ -166,7 +168,7 @@ func TestCatalog_BinaryReposAreDeclaredByTheToolsModuleOnly(t *testing.T) {
 }
 
 var languageRulesets = []string{
-	"rules_go", "rules_java", "rules_python", "rules_rust", "rules_rs",
+	"rules_go", "rules_java", "rules_python", "rules_rust", "rules_rs", "rules_shell",
 	"aspect_rules_js", "aspect_rules_ts", "aspect_rules_esbuild", "rules_nodejs", "aspect_bazel_lib",
 }
 
@@ -193,6 +195,7 @@ func TestModules_CoreImposesNoLanguageRulesetAndEachModuleOnlyItsOwn(t *testing.
 		"gavel_tools_go":         {"rules_go"},
 		"gavel_tools_java":       {"rules_java"},
 		"gavel_tools_python":     {"rules_python"},
+		"gavel_tools_shell":      {},
 		"gavel_tools_typescript": {"aspect_rules_js"},
 		"gavel_tools_rust":       {"rules_rust"},
 		"gavel_tools_rust_rs":    {"rules_rs"},
@@ -265,7 +268,7 @@ func TestModules_DeclareBazel9AsTheOnlySupportedBazel(t *testing.T) {
 
 func TestBCRPresubmits_TestBazel9Only(t *testing.T) {
 	paths := []string{"../../.bcr/presubmit.yml"}
-	for _, lang := range []string{"go", "java", "python", "rust", "rust_rs", "typescript", "web"} {
+	for _, lang := range []string{"go", "java", "python", "rust", "rust_rs", "shell", "typescript", "web"} {
 		paths = append(paths, "../../.bcr/modules/"+lang+"/presubmit.yml")
 	}
 	for _, path := range paths {

@@ -1,0 +1,3 @@
+#!/bin/bash
+USED_BY_MAIN=1
+TRULY_UNUSED=2

@@ -63,6 +63,12 @@ languages:
       module: gavel_tools_python
       aspect: python_archtest_submission_aspect
       sarif_suffix: .archtest.sarif
+  shell:
+    - name: shellcheck
+      module: gavel_tools_shell
+      aspect: shell_shellcheck_submission_aspect
+      sarif_suffix: .shellcheck.sarif
+      binary: shellcheck_binary
   typescript:
     - name: eslint
       module: gavel_tools_typescript

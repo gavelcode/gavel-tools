@@ -12,6 +12,7 @@ exports_files(
         ".bcr/modules/python/presubmit.yml",
         ".bcr/modules/rust/presubmit.yml",
         ".bcr/modules/rust_rs/presubmit.yml",
+        ".bcr/modules/shell/presubmit.yml",
         ".bcr/modules/typescript/presubmit.yml",
         ".bcr/modules/web/presubmit.yml",
     ],

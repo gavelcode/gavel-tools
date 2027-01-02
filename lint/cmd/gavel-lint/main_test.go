@@ -65,7 +65,7 @@ func TestTools_AreAllRegistered(t *testing.T) {
 	want := []string{
 		"bandit", "clippy-convert", "cpd", "eslint", "error-prone", "go-archtest", "go-dddcheck",
 		"golangci", "java-archtest", "nocomments", "packagesdriver", "pmd", "pycompile",
-		"python-archtest", "ruff", "rust-archtest", "spotbugs", "typescript-archtest",
+		"python-archtest", "ruff", "rust-archtest", "shellcheck", "spotbugs", "typescript-archtest",
 		"validate-bridge",
 	}
 	got := make([]string, 0, len(tools))

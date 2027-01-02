@@ -1,0 +1,10 @@
+matrix:
+  platform: ["ubuntu2004"]
+  bazel: ["9.x"]
+tasks:
+  verify:
+    name: "Build gavel_tools_shell"
+    platform: ${{ platform }}
+    bazel: ${{ bazel }}
+    build_targets:
+      - "@gavel_tools_shell//lint/aspects:defs.bzl"
